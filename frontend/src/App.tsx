@@ -1,0 +1,79 @@
+import React from 'react';
+import { ErpProvider, useErp } from './context/ErpContext';
+import { Layout } from './components/Layout';
+import { LoginPage } from './components/LoginPage';
+import { OverviewPage } from './components/OverviewPage';
+import { CustomerTabletPage } from './components/CustomerTabletPage';
+import { PosPage } from './components/PosPage';
+// import { TablesPage } from './components/TablesPage'; // Tables module commented out for common order flow
+import { KdsPage } from './components/KdsPage';
+import { TokenDisplayPage } from './components/TokenDisplayPage';
+import { ProductionPage } from './components/ProductionPage';
+import { DispatchPage } from './components/DispatchPage';
+import { MastersBomPage } from './components/MastersBomPage';
+import { ProcurementPage } from './components/ProcurementPage';
+import { InventoryPage } from './components/InventoryPage';
+// import { EmployeesPage } from './components/EmployeesPage';
+// import { ExpensesPage } from './components/ExpensesPage';
+// import { FinancePage } from './components/FinancePage';
+// import { ReportsPage } from './components/ReportsPage';
+// import { AccessControlPage } from './components/AccessControlPage';
+
+const ErpRouter: React.FC = () => {
+  const { isAuthenticated, activeSection } = useErp();
+
+  if (!isAuthenticated) {
+    return <LoginPage />;
+  }
+
+  const renderSection = () => {
+    switch (activeSection) {
+      case 'overview':
+        return <OverviewPage />;
+      case 'tablet-order':
+        return <CustomerTabletPage />;
+      case 'pos':
+        return <PosPage />;
+      // case 'tables':
+      //   return <TablesPage />;
+      case 'kds':
+        return <KdsPage />;
+      case 'token-display':
+        return <TokenDisplayPage />;
+      case 'production':
+        return <ProductionPage />;
+      case 'dispatch':
+        return <DispatchPage />;
+      case 'masters-bom':
+        return <MastersBomPage />;
+      case 'procurement':
+        return <ProcurementPage />;
+      case 'inventory':
+        return <InventoryPage />;
+      // case 'employees':
+      //   return <EmployeesPage />;
+      // case 'expenses':
+      //   return <ExpensesPage />;
+      // case 'finance':
+      //   return <FinancePage />;
+      // case 'reports':
+      //   return <ReportsPage />;
+      // case 'access':
+      //   return <AccessControlPage />;
+      default:
+        return <OverviewPage />;
+    }
+  };
+
+  return <Layout>{renderSection()}</Layout>;
+};
+
+export function App() {
+  return (
+    <ErpProvider>
+      <ErpRouter />
+    </ErpProvider>
+  );
+}
+
+export default App;
