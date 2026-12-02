@@ -3,7 +3,8 @@ export type UserRole =
   | 'STOREKEEPER'
   | 'PRODUCTION_SUPERVISOR'
   | 'ACCOUNTS_ADMIN'
-  | 'POS_CASHIER';
+  | 'POS_CASHIER'
+  | 'CUSTOMER_TABLET';
 
 export type NavSection =
   | 'overview'
@@ -15,7 +16,11 @@ export type NavSection =
   | 'production'
   | 'dispatch'
   | 'menu-master'
+  | 'kitchen-master'
   | 'masters-bom'
+  | 'category-master'
+  | 'unit-master'
+  | 'gst-master'
   | 'procurement'
   | 'inventory'
   | 'employees'
@@ -60,6 +65,32 @@ export interface AddonOption {
   price: number;
 }
 
+export interface MasterCategory {
+  id: string;
+  name: string;
+  scope: 'MENU' | 'KITCHEN' | 'RAW_MATERIAL' | 'PACKAGING';
+  description?: string;
+  isActive: boolean;
+}
+
+export interface MasterUnit {
+  id: string;
+  name: string;
+  baseUnit: string;
+  conversionFactor: number;
+  scope: 'ALL' | 'MENU' | 'KITCHEN' | 'STORE';
+  isActive: boolean;
+}
+
+export interface MasterGstSlab {
+  id: string;
+  label: string;
+  ratePct: number;
+  hsnSacCode?: string;
+  appliesTo: 'ALL' | 'MENU' | 'RAW_MATERIAL' | 'PACKAGING';
+  isActive: boolean;
+}
+
 export interface MasterItem {
   id: string;
   sku: string;
@@ -68,6 +99,7 @@ export interface MasterItem {
   portionSummary?: string;
   type: ItemType;
   category: string;
+  prepMode?: 'LIVE_COUNTER' | 'CK_DISPATCHED';
   counterStall?: string;
   isBestseller?: boolean;
   isVeg?: boolean;
@@ -235,6 +267,8 @@ export interface LeaveRequest {
 }
 
 export type ExpenseCategory =
+  | 'Transport Charges'
+  | 'Loading & Unloading Wages'
   | 'Commercial LPG'
   | 'Electricity / EB'
   | 'Water Tanker'

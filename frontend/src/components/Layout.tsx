@@ -1,32 +1,36 @@
 import React, { useState } from 'react';
 import {
-  // BarChart3,
+  BarChart3,
   BookOpen,
+  Check,
   ChefHat,
   ChevronDown,
   ClipboardList,
-  // CreditCard,
+  Copy,
+  CreditCard,
+  ExternalLink,
   // Fingerprint,
   // Grid2X2, // Tables module commented out for common order flow
   // IndianRupee,
   LayoutDashboard,
+  Link2,
   LogOut,
   Menu,
   MonitorPlay,
   Package,
-  // PanelLeft,
-  // PanelTop,
+  Percent,
   Receipt,
-  // ShieldCheck,
+  Scale,
   ShoppingBag,
-  // Store,
   Tablet,
+  Tag,
   Truck,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { ROLE_DEFINITIONS } from '../data/mockData';
 import { useErp } from '../context/ErpContext';
+import { PORTALS } from '../lib/portals';
 import { NavSection } from '../types/erp';
 
 interface NavGroup {
@@ -36,6 +40,9 @@ interface NavGroup {
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
+    portalId,
+    activePortal,
+    effectiveAllowedSections,
     logout,
     activeRole,
     roleDef,
@@ -51,7 +58,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
+  const [portalLinksOpen, setPortalLinksOpen] = useState(false);
+  const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [navLayout /* , setNavLayout */] = useState<'SIDEBAR' | 'TOPBAR'>('SIDEBAR');
+
+  const handleCopyPortalUrl = (path: string) => {
+    const fullUrl = `${window.location.origin}${path}`;
+    void navigator.clipboard?.writeText(fullUrl).catch(() => {});
+    setCopiedPath(path);
+    window.setTimeout(() => setCopiedPath((prev) => (prev === path ? null : prev)), 1500);
+  };
 
   const preparingCount = orders.filter((o) => o.status === 'PREPARING').length;
   const lowStockCount = items.filter((i) => i.storeStock <= i.reorderLevel).length;
@@ -93,7 +109,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       group: 'Store & Masters',
       items: [
         { id: 'menu-master', label: 'Menu Master', icon: BookOpen },
+        { id: 'kitchen-master', label: 'Kitchen Prep Master', icon: ChefHat },
         { id: 'masters-bom', label: 'Item Master & BOM', icon: ShoppingBag },
+        { id: 'category-master', label: 'Category Master', icon: Tag },
+        { id: 'unit-master', label: 'Unit Master', icon: Scale },
+        { id: 'gst-master', label: 'GST Master', icon: Percent },
         { id: 'procurement', label: 'Procurement & GRN', icon: Receipt },
         {
           id: 'inventory',
@@ -101,7 +121,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           icon: Package,
           badge: lowStockCount > 0 ? String(lowStockCount) : undefined,
         },
+        { id: 'expenses', label: 'Expenses', icon: CreditCard },
       ],
+    },
+    {
+      group: 'Admin & Reports',
+      items: [{ id: 'reports', label: 'Reports & Analytics', icon: BarChart3 }],
     },
     // {
     //   group: 'People & Expenses',
@@ -114,7 +139,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     //   group: 'Finance & Governance',
     //   items: [
     //     { id: 'finance', label: 'Net Profit & Day-End', icon: IndianRupee },
-    //     { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
     //     { id: 'access', label: 'Roles & Permissions', icon: ShieldCheck },
     //   ],
     // },
@@ -159,7 +183,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     <nav className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-2">
       {navGroups.map((group) => {
         const visibleItems = group.items.filter((item) =>
-          roleDef.allowedSections.includes(item.id)
+          effectiveAllowedSections.includes(item.id)
         );
         if (visibleItems.length === 0) return null;
 
@@ -231,7 +255,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </button>
       */}
 
-      {roleDef.allowedSections.includes('tablet-order') && (
+      {effectiveAllowedSections.includes('tablet-order') && (
         <button
           onClick={() => setActiveSection('tablet-order')}
           className="hidden items-center gap-1.5 border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#111827] transition hover:bg-slate-50 sm:inline-flex"
@@ -241,7 +265,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </button>
       )}
 
-      {roleDef.allowedSections.includes('pos') && activeSection !== 'pos' && (
+      {effectiveAllowedSections.includes('pos') && activeSection !== 'pos' && (
         <button
           onClick={() => setActiveSection('pos')}
           className="hidden items-center gap-1.5 bg-[#FF6B2B] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#E5581C] sm:inline-flex"
@@ -251,12 +275,145 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </button>
       )}
 
-      {/* Role Switcher */}
-      <div className="relative">
-        <button
-          onClick={() => setRoleDropdownOpen((o) => !o)}
-          className="flex items-center gap-2 border border-[#E5E7EB] bg-white px-2.5 py-1 text-left transition hover:bg-slate-50"
-        >
+      {/* Terminal Links Switcher for Restaurant Manager */}
+      {activeRole === 'SUPER_ADMIN' && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setPortalLinksOpen((o) => !o)}
+            className="hidden items-center gap-1.5 border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#111827] transition hover:bg-slate-50 md:inline-flex"
+          >
+            <Link2 className="h-3.5 w-3.5 text-[#6B7280]" />
+            <span>Terminal Links</span>
+            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+          </button>
+
+          {portalLinksOpen && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setPortalLinksOpen(false)} />
+              <div className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
+                <p className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Separate Station Links
+                </p>
+                <div className="mt-1 space-y-1">
+                  {PORTALS.map((portal) => {
+                    const isCopied = copiedPath === portal.path;
+                    return (
+                      <div
+                        key={portal.id}
+                        className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-slate-900">
+                            {portal.shortTitle}
+                          </p>
+                          <p className="text-[11px] font-medium text-slate-500">{portal.path}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPortalUrl(portal.path)}
+                            title="Copy terminal URL"
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                          >
+                            {isCopied ? (
+                              <Check className="h-3 w-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPortalLinksOpen(false);
+                              window.open(portal.path, '_blank', 'noopener,noreferrer');
+                            }}
+                            title={`Open ${portal.path} in new tab`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#111827] px-2 py-1 text-[11px] font-bold text-white hover:bg-[#FF6B2B]"
+                          >
+                            <span>Open</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Portal Badge + Role Info / Switcher */}
+      <span
+        className={`hidden border px-2 py-1 text-[11px] font-bold lg:inline-flex ${activePortal.badgeClass}`}
+      >
+        {activePortal.shortTitle}
+      </span>
+
+      {activeRole === 'SUPER_ADMIN' && (portalId === 'manager' || portalId === 'hub') ? (
+        <div className="relative">
+          <button
+            onClick={() => setRoleDropdownOpen((o) => !o)}
+            className="flex items-center gap-2 border border-[#E5E7EB] bg-white px-2.5 py-1 text-left transition hover:bg-slate-50"
+          >
+            <div className="relative flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-[11px] font-bold text-white">
+              {roleDef.personName
+                .split(' ')
+                .map((n) => n[0])
+                .join('')
+                .slice(0, 2)}
+              <span className="absolute right-0 bottom-0 h-2 w-2 rounded-full border border-white bg-emerald-500" />
+            </div>
+            <div className="hidden leading-tight sm:block">
+              <p className="text-xs font-semibold text-slate-800">{roleDef.personName}</p>
+            </div>
+            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+          </button>
+
+          {roleDropdownOpen && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setRoleDropdownOpen(false)} />
+              <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+                <p className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Preview Terminal Role
+                </p>
+                <div className="space-y-1">
+                  {ROLE_DEFINITIONS.map((role) => {
+                    const selected = role.id === activeRole;
+                    return (
+                      <button
+                        key={role.id}
+                        onClick={() => {
+                          setActiveRole(role.id);
+                          setRoleDropdownOpen(false);
+                        }}
+                        className={`flex w-full items-start justify-between rounded-xl px-3 py-2 text-left transition ${
+                          selected
+                            ? 'bg-orange-50 text-orange-900'
+                            : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div>
+                          <p className="text-xs font-bold">{role.label}</p>
+                          <p className="text-[11px] text-slate-500">{role.personName}</p>
+                        </div>
+                        {selected && (
+                          <span className="rounded-md bg-[#FF5A1F] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            Active
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 border border-[#E5E7EB] bg-white px-2.5 py-1">
           <div className="relative flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-[11px] font-bold text-white">
             {roleDef.personName
               .split(' ')
@@ -267,50 +424,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
           <div className="hidden leading-tight sm:block">
             <p className="text-xs font-semibold text-slate-800">{roleDef.personName}</p>
+            <p className="text-[10px] font-medium text-slate-500">{roleDef.shortLabel}</p>
           </div>
-          <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-        </button>
-
-        {roleDropdownOpen && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={() => setRoleDropdownOpen(false)} />
-            <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
-              <p className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Switch User Role
-              </p>
-              <div className="space-y-1">
-                {ROLE_DEFINITIONS.map((role) => {
-                  const selected = role.id === activeRole;
-                  return (
-                    <button
-                      key={role.id}
-                      onClick={() => {
-                        setActiveRole(role.id);
-                        setRoleDropdownOpen(false);
-                      }}
-                      className={`flex w-full items-start justify-between rounded-xl px-3 py-2 text-left transition ${
-                        selected
-                          ? 'bg-orange-50 text-orange-900'
-                          : 'text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div>
-                        <p className="text-xs font-bold">{role.label}</p>
-                        <p className="text-[11px] text-slate-500">{role.personName}</p>
-                      </div>
-                      {selected && (
-                        <span className="rounded-md bg-[#FF5A1F] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                          Active
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+        </div>
+      )}
 
       {navLayout === 'TOPBAR' && (
         <button
@@ -445,7 +562,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <nav className="hidden items-end gap-3 overflow-x-auto border-t border-[#F1F3F5] bg-[#FAFAFB] px-4 py-2 lg:flex lg:px-6">
               {navGroups.map((group) => {
                 const visibleItems = group.items.filter((item) =>
-                  roleDef.allowedSections.includes(item.id)
+                  effectiveAllowedSections.includes(item.id)
                 );
                 if (visibleItems.length === 0) return null;
 

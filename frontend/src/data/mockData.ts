@@ -17,10 +17,10 @@ import {
 export const ROLE_DEFINITIONS: RoleDefinition[] = [
   {
     id: 'SUPER_ADMIN',
-    label: 'Super Admin / Owner',
-    shortLabel: 'Owner',
+    label: 'Restaurant Manager (Admin)',
+    shortLabel: 'Manager / Admin',
     personName: 'Ragul V',
-    description: 'Full access to financials, P&L, attendance, recipes, variance alerts, and user permissions.',
+    description: 'Full admin access over all menus, terminals, production, store masters, and reports.',
     badgeColor: 'bg-orange-50 text-[#FF6B2B] border-orange-200',
     allowedSections: [
       'overview',
@@ -32,7 +32,11 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
       'production',
       'dispatch',
       'menu-master',
+      'kitchen-master',
       'masters-bom',
+      'category-master',
+      'unit-master',
+      'gst-master',
       'procurement',
       'inventory',
       'employees',
@@ -44,21 +48,21 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
   },
   {
     id: 'STOREKEEPER',
-    label: 'Storekeeper',
+    label: 'Storekeeper (Store & Masters)',
     shortLabel: 'Storekeeper',
-    personName: 'Karthik Raj',
-    description: 'Purchase entry, raw material GRN, stock adjustments, and production material issue.',
+    personName: 'Anand K.',
+    description: 'Menu Master, Kitchen Prep Master, Item Master & BOM, vendor purchase GRN, Central Stock Ledger & Expenses.',
     badgeColor: 'bg-blue-50 text-blue-700 border-blue-200',
-    allowedSections: ['overview', 'procurement', 'inventory', 'menu-master', 'masters-bom', 'production', 'reports'],
+    allowedSections: ['menu-master', 'kitchen-master', 'masters-bom', 'category-master', 'unit-master', 'gst-master', 'procurement', 'inventory', 'expenses'],
   },
   {
     id: 'PRODUCTION_SUPERVISOR',
-    label: 'Production Supervisor',
-    shortLabel: 'Production Lead',
+    label: 'Central Kitchen',
+    shortLabel: 'Central Kitchen',
     personName: 'Chef Murugan',
-    description: 'Batch production planning, yield/wastage entry, and kitchen-to-counter dispatch.',
+    description: 'Batch production planning, yield/wastage entry, and counter dispatch.',
     badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    allowedSections: ['overview', 'production', 'dispatch', 'menu-master', 'masters-bom', 'kds', 'reports'],
+    allowedSections: ['production', 'dispatch'],
   },
   {
     id: 'ACCOUNTS_ADMIN',
@@ -71,33 +75,39 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
   },
   {
     id: 'POS_CASHIER',
-    label: 'POS Cashier',
-    shortLabel: 'Cashier',
+    label: 'Counter POS',
+    shortLabel: 'Counter POS',
     personName: 'Divya S.',
-    description: 'High-speed counter billing, token generation, refunds/voids with manager PIN, and shift closing.',
+    description: 'High-speed counter billing, token generation, KDS queue, and Token TV.',
     badgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
-    allowedSections: ['tablet-order', 'pos', 'tables', 'kds', 'token-display'],
+    allowedSections: ['pos', 'kds', 'token-display'],
+  },
+  {
+    id: 'CUSTOMER_TABLET',
+    label: 'Customer Tablet',
+    shortLabel: 'Customer Tablet',
+    personName: 'Tablet Kiosk',
+    description: 'Dedicated self-service customer tablet ordering kiosk & OTP checkout.',
+    badgeColor: 'bg-orange-50 text-[#FF6B2B] border-orange-200',
+    allowedSections: ['tablet-order'],
   },
 ];
 
 export const QUICK_EXTRAS = [
-  { id: 'EXT-DOSA', name: 'Extra 1 Plain Dosa', shortLabel: '+1 Dosa', price: 45, isVeg: true, imageUrl: '/dishes/extra-dosa.jpg' },
+  { id: 'EXT-IDLI', name: 'Extra 4 Mini Idlis', shortLabel: '+4 Mini Idlis', price: 25, isVeg: true, imageUrl: '/dishes/extra-idli.jpg' },
   { id: 'EXT-GHEE', name: 'Extra Pure Cow Ghee', shortLabel: '+1 Ghee', price: 20, isVeg: true, imageUrl: '/dishes/extra-ghee.jpg' },
-  { id: 'EXT-IDLI', name: 'Extra 1 Idli', shortLabel: '+1 Idli', price: 20, isVeg: true, imageUrl: '/dishes/extra-idli.jpg' },
   { id: 'EXT-GRAVY', name: 'Extra Sambar / Gravy', shortLabel: '+1 Gravy', price: 25, isVeg: true, imageUrl: '/dishes/extra-sambar.jpg' },
   { id: 'EXT-SALNA', name: 'Extra Chicken Salna', shortLabel: '+1 Chicken Gravy', price: 40, isVeg: false, imageUrl: '/dishes/extra-salna.jpg' },
   { id: 'EXT-EGG', name: 'Extra Boiled Masala Egg', shortLabel: '+1 Egg', price: 25, isVeg: false, imageUrl: '/dishes/extra-egg.jpg' },
-  { id: 'EXT-VADA', name: 'Extra 1 Medu Vada', shortLabel: '+1 Vada', price: 25, isVeg: true, imageUrl: '/dishes/extra-vada.jpg' },
   { id: 'EXT-CHUTNEY', name: 'Extra Chutney Cup', shortLabel: '+1 Chutney', price: 15, isVeg: true, imageUrl: '/dishes/extra-chutney.jpg' },
 ];
 
 const DISH_EXTRA_MAP: Record<string, string[]> = {
-  'M-01': ['EXT-DOSA', 'EXT-GHEE', 'EXT-GRAVY'], // Ghee Roast Masala Dosa
-  'M-02': ['EXT-IDLI', 'EXT-VADA', 'EXT-GRAVY'], // Mini Idli & Medu Vada Combo
-  'M-03': ['EXT-GRAVY', 'EXT-CHUTNEY', 'EXT-VADA'], // Executive South Indian Thali
+  'M-01': ['EXT-IDLI', 'EXT-GRAVY', 'EXT-CHUTNEY'], // Mini Sambar Idli Bowl
+  'M-02': ['EXT-GHEE', 'EXT-GRAVY', 'EXT-CHUTNEY'], // Ven Pongal & Coconut Chutney
+  'M-03': ['EXT-GRAVY', 'EXT-GHEE', 'EXT-CHUTNEY'], // Executive South Indian Thali
   'M-04': ['EXT-SALNA', 'EXT-EGG', 'EXT-GRAVY'], // Chettinad Chicken Biryani Bowl
   'M-05': ['EXT-GRAVY', 'EXT-CHUTNEY'], // Paneer Tikka Pulao Box
-  'M-06': ['EXT-VADA', 'EXT-GHEE', 'EXT-CHUTNEY'], // Ven Pongal & Coconut Chutney
 };
 
 /** Returns relevant single extras matched to the exact dishes currently in the cart. */
@@ -122,10 +132,8 @@ export function getContextualExtras(cart: PosOrderItem[], menuItems: MasterItem[
 }
 
 const EXTRA_ARTWORK_MAP: Record<string, MasterItem['artworkKey']> = {
-  'EXT-DOSA': 'dosa',
-  'EXT-GHEE': 'dosa',
+  'EXT-GHEE': 'pongal',
   'EXT-IDLI': 'idli',
-  'EXT-VADA': 'idli',
   'EXT-GRAVY': 'thali',
   'EXT-CHUTNEY': 'pongal',
   'EXT-SALNA': 'biryani',
@@ -147,11 +155,11 @@ export function getCartArtwork(
 ): { artworkKey: MasterItem['artworkKey']; imageUrl?: string } {
   const menuMatch = menuItems.find((m) => m.id === itemId);
   if (menuMatch) {
-    return { artworkKey: menuMatch.artworkKey ?? 'dosa', imageUrl: menuMatch.imageUrl };
+    return { artworkKey: menuMatch.artworkKey ?? 'idli', imageUrl: menuMatch.imageUrl };
   }
   const extraMatch = QUICK_EXTRAS.find((e) => e.id === itemId);
   if (extraMatch) {
-    return { artworkKey: EXTRA_ARTWORK_MAP[itemId] ?? 'dosa', imageUrl: extraMatch.imageUrl };
+    return { artworkKey: EXTRA_ARTWORK_MAP[itemId] ?? 'idli', imageUrl: extraMatch.imageUrl };
   }
   return { artworkKey: getCartArtworkKey(itemId, menuItems) };
 }
@@ -804,7 +812,7 @@ export const INITIAL_EMPLOYEES: Employee[] = [
     empCode: 'RF-1019',
     name: 'Senthil Kumar',
     department: 'Kitchen',
-    designation: 'Dosa & Tiffin Master',
+    designation: 'Central Kitchen Batch Supervisor',
     phone: '+91 96001 89201',
     aadhaarMasked: 'XXXX-XXXX-9104',
     panMasked: 'GHJKS2049M',
@@ -970,3 +978,7 @@ export const INITIAL_PETTY_CASH: PettyCashAdvance[] = [
     reconciled: true,
   },
 ];
+
+/** Matches packaging, disposables, and consumable categories across Stock Ledger and Item Master */
+export const isPackagingConsumable = (category: string): boolean =>
+  /packaging|consumable|cleaning|disposable/i.test(category);

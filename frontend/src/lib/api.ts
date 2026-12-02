@@ -1,6 +1,10 @@
 /// <reference types="vite/client" />
 import {
+  ExpenseVoucher,
+  MasterCategory,
+  MasterGstSlab,
   MasterItem,
+  MasterUnit,
   OrderChannel,
   OrderStatus,
   PosOrder,
@@ -246,5 +250,90 @@ export function uploadImageApi(filename: string, dataUrl: string) {
   return request<{ filename: string; url: string }>('/uploads', {
     method: 'POST',
     body: JSON.stringify({ filename, dataUrl }),
+  });
+}
+
+export function fetchExpensesApi() {
+  return request<ExpenseVoucher[]>('/expenses');
+}
+
+export function createExpenseApi(voucher: ExpenseVoucher) {
+  return request<ExpenseVoucher>('/expenses', {
+    method: 'POST',
+    body: JSON.stringify(voucher),
+  });
+}
+
+export function approveExpenseApi(voucherId: string) {
+  return request<ExpenseVoucher>(`/expenses/${encodeURIComponent(voucherId)}/approve`, {
+    method: 'PATCH',
+  });
+}
+
+export function fetchMasterConfigApi() {
+  return request<{
+    categories: MasterCategory[];
+    units: MasterUnit[];
+    gstSlabs: MasterGstSlab[];
+  }>('/masters/config');
+}
+
+export function createCategoryApi(payload: Omit<MasterCategory, 'id'> & { id?: string }) {
+  return request<MasterCategory>('/masters/categories', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateCategoryApi(id: string, patch: Partial<MasterCategory>) {
+  return request<MasterCategory>(`/masters/categories/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteCategoryApi(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/masters/categories/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createUnitApi(payload: Omit<MasterUnit, 'id'> & { id?: string }) {
+  return request<MasterUnit>('/masters/units', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateUnitApi(id: string, patch: Partial<MasterUnit>) {
+  return request<MasterUnit>(`/masters/units/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteUnitApi(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/masters/units/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createGstSlabApi(payload: Omit<MasterGstSlab, 'id'> & { id?: string }) {
+  return request<MasterGstSlab>('/masters/gst-slabs', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateGstSlabApi(id: string, patch: Partial<MasterGstSlab>) {
+  return request<MasterGstSlab>(`/masters/gst-slabs/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteGstSlabApi(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/masters/gst-slabs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
 }

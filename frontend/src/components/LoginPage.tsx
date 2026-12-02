@@ -1,8 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, Mail, Tablet } from 'lucide-react';
+import {
+  ChefHat,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  Package,
+  ShieldCheck,
+  Tablet,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { ROLE_DEFINITIONS } from '../data/mockData';
 import { useErp } from '../context/ErpContext';
 import { fetchRolesApi } from '../lib/api';
+import { PortalConfig } from '../lib/portals';
 import { UserRole } from '../types/erp';
 
 const DEFAULT_ROLE_EMAILS: Record<UserRole, string> = {
@@ -11,18 +22,38 @@ const DEFAULT_ROLE_EMAILS: Record<UserRole, string> = {
   PRODUCTION_SUPERVISOR: 'murugan.v@restaurant.in',
   ACCOUNTS_ADMIN: 'priya.nair@restaurant.in',
   POS_CASHIER: 'divya.s@restaurant.in',
+  CUSTOMER_TABLET: 'tablet@restaurant.in',
+};
+
+const PORTAL_ICONS: Record<PortalConfig['id'], React.ComponentType<{ className?: string }>> = {
+  tablet: Tablet,
+  pos: UtensilsCrossed,
+  kitchen: ChefHat,
+  store: Package,
+  manager: ShieldCheck,
 };
 
 export const LoginPage: React.FC = () => {
-  const { login } = useErp();
+  const { login, portalId, activePortal } = useErp();
 
-  const [selectedRole, setSelectedRole] = useState<UserRole>('SUPER_ADMIN');
+  const isHub = portalId === 'hub';
+  const availableRoles = isHub
+    ? ROLE_DEFINITIONS.filter((r) => r.id !== 'ACCOUNTS_ADMIN')
+    : ROLE_DEFINITIONS.filter((r) => activePortal.allowedRoles.includes(r.id));
+
+  const [selectedRole, setSelectedRole] = useState<UserRole>(activePortal.defaultRole);
   const [roleEmails, setRoleEmails] = useState<Record<UserRole, string>>(DEFAULT_ROLE_EMAILS);
-  const [identifier, setIdentifier] = useState(DEFAULT_ROLE_EMAILS.SUPER_ADMIN);
+  const [identifier, setIdentifier] = useState(DEFAULT_ROLE_EMAILS[activePortal.defaultRole]);
   const [password, setPassword] = useState('avn@123');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [authError, setAuthError] = useState('');
+
+  useEffect(() => {
+    setSelectedRole(activePortal.defaultRole);
+    setIdentifier(roleEmails[activePortal.defaultRole] ?? DEFAULT_ROLE_EMAILS[activePortal.defaultRole]);
+    setAuthError('');
+  }, [portalId, activePortal.defaultRole, roleEmails]);
 
   useEffect(() => {
     fetchRolesApi()
@@ -32,12 +63,10 @@ export const LoginPage: React.FC = () => {
           nextEmails[r.id] = r.email;
         }
         setRoleEmails(nextEmails);
-        setIdentifier(nextEmails[selectedRole]);
       })
       .catch(() => {
         // fallback to default emails when offline
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleRoleChange = (role: UserRole) => {
@@ -50,7 +79,11 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setAuthError('');
     setSubmitting(true);
-    const res = await login(selectedRole, undefined, {
+    const chosenRoleDef = ROLE_DEFINITIONS.find((r) => r.id === selectedRole);
+    const landingSection = isHub
+      ? (chosenRoleDef?.allowedSections[0] ?? 'overview')
+      : activePortal.defaultSection;
+    const res = await login(selectedRole, landingSection, {
       email: identifier.trim(),
       password,
     });
@@ -60,35 +93,52 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const ActiveIcon = PORTAL_ICONS[activePortal.id];
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#F8F9FB] p-4">
       <div className="w-full max-w-sm border border-[#E5E7EB] bg-white p-7">
         {/* Logo */}
-        <div className="flex justify-center border-b border-[#F1F3F5] pb-5">
+        <div className="flex flex-col items-center border-b border-[#F1F3F5] pb-5 text-center">
           <img
             src="/logo.png"
             alt="Restaurant Food & Drinks"
-            className="h-28 w-auto object-contain"
+            className="h-24 w-auto object-contain"
           />
+          {!isHub && (
+            <>
+              <div
+                className={`mt-3 inline-flex items-center gap-1.5 border px-3 py-1 text-xs font-extrabold ${activePortal.badgeClass}`}
+              >
+                <ActiveIcon className="h-3.5 w-3.5" />
+                <span>{activePortal.title}</span>
+              </div>
+              <p className="mt-1.5 text-[11px] text-[#6B7280]">{activePortal.subtitle}</p>
+            </>
+          )}
         </div>
 
-        <h1 className="mt-5 text-center text-lg font-extrabold text-[#111827]">Sign In</h1>
+        <h1 className="mt-5 text-center text-lg font-extrabold text-[#111827]">
+          {isHub ? 'Sign In' : `${activePortal.shortTitle} Login`}
+        </h1>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#374151]">Role</label>
-            <select
-              value={selectedRole}
-              onChange={(e) => handleRoleChange(e.target.value as UserRole)}
-              className="mt-1 w-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2.5 text-xs font-semibold text-[#111827] focus:border-[#FF6B2B] focus:bg-white focus:outline-none"
-            >
-              {ROLE_DEFINITIONS.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.personName} ({role.shortLabel})
-                </option>
-              ))}
-            </select>
-          </div>
+          {availableRoles.length > 1 && (
+            <div>
+              <label className="block text-xs font-semibold text-[#374151]">Role</label>
+              <select
+                value={selectedRole}
+                onChange={(e) => handleRoleChange(e.target.value as UserRole)}
+                className="mt-1 w-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2.5 text-xs font-semibold text-[#111827] focus:border-[#FF6B2B] focus:bg-white focus:outline-none"
+              >
+                {availableRoles.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-[#374151]">Email</label>
@@ -143,17 +193,19 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
-        <div className="mt-4 border-t border-[#F1F3F5] pt-4">
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => void login('POS_CASHIER', 'tablet-order')}
-            className="flex w-full items-center justify-center gap-2 border border-[#E5E7EB] bg-white py-2.5 text-xs font-bold text-[#111827] transition hover:bg-slate-50"
-          >
-            <Tablet className="h-3.5 w-3.5 text-[#FF6B2B]" />
-            Customer Tablet Mode
-          </button>
-        </div>
+        {/* {(isHub || portalId === 'tablet') && (
+          <div className="mt-4 border-t border-[#F1F3F5] pt-4">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void login('CUSTOMER_TABLET', 'tablet-order')}
+              className="flex w-full items-center justify-center gap-2 border border-[#E5E7EB] bg-white py-2.5 text-xs font-bold text-[#111827] transition hover:bg-slate-50"
+            >
+              <Tablet className="h-3.5 w-3.5 text-[#FF6B2B]" />
+              Customer Tablet Mode
+            </button>
+          </div>
+        )} */}
       </div>
     </div>
   );

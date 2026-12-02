@@ -1,37 +1,54 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  approveExpenseApi,
   completeProductionBatchApi,
   createBomApi,
+  createCategoryApi,
+  createExpenseApi,
+  createGstSlabApi,
   createMasterItemApi,
   createOrderApi,
   createProductionBatchApi,
   createPurchaseApi,
+  createUnitApi,
   deleteBomApi,
+  deleteCategoryApi,
+  deleteGstSlabApi,
   deleteMasterItemApi,
+  deleteUnitApi,
   dispatchBatchApi,
   fetchBomsApi,
+  fetchExpensesApi,
   fetchItemsApi,
+  fetchMasterConfigApi,
   fetchOrdersApi,
   fetchProductionBatchesApi,
   fetchPurchasesApi,
   loginStaff,
   markPurchasePaidApi,
   setApiToken,
+  updateCategoryApi,
+  updateGstSlabApi,
   updateMasterItemApi,
   updateOrderStatusApi,
+  updateUnitApi,
   voidOrderApi,
 } from '../lib/api';
+import { applyOrderStockDeductions } from '../lib/inventory';
 import {
-  INITIAL_BATCHES,
+  getPortalConfig,
+  getPortalStorageKeys,
+  navigateToPortal,
+  PORTAL_CHANGE_EVENT,
+  PortalConfig,
+  PortalId,
+  resolvePortalId,
+} from '../lib/portals';
+import {
   INITIAL_BIOMETRIC_LOGS,
-  INITIAL_BOMS,
   INITIAL_EMPLOYEES,
-  INITIAL_EXPENSES,
-  INITIAL_ITEMS,
   INITIAL_LEAVES,
-  INITIAL_ORDERS,
   INITIAL_PETTY_CASH,
-  INITIAL_PURCHASES,
   INITIAL_TABLES,
   ROLE_DEFINITIONS,
 } from '../data/mockData';
@@ -41,7 +58,10 @@ import {
   Employee,
   ExpenseVoucher,
   LeaveRequest,
+  MasterCategory,
+  MasterGstSlab,
   MasterItem,
+  MasterUnit,
   NavSection,
   OrderChannel,
   OrderStatus,
@@ -55,12 +75,40 @@ import {
   UserRole,
 } from '../types/erp';
 
-const STORAGE_KEYS = {
-  token: 'avn_auth_token',
-  auth: 'avn_is_authenticated',
-  role: 'avn_active_role',
-  section: 'avn_active_section',
-} as const;
+function loadPortalSession(targetPortalId: PortalId) {
+  const keys = getPortalStorageKeys(targetPortalId);
+  const portal = getPortalConfig(targetPortalId);
+  try {
+    const savedAuth = localStorage.getItem(keys.auth) === 'true';
+    const savedRole = localStorage.getItem(keys.role) as UserRole | null;
+    const roleValid = Boolean(savedRole && portal.allowedRoles.includes(savedRole));
+    const activeRole: UserRole = roleValid && savedRole ? savedRole : portal.defaultRole;
+    const resolvedRoleDef = ROLE_DEFINITIONS.find((r) => r.id === activeRole);
+    const isSectionAllowed = (sec: NavSection) =>
+      portal.allowedSections.includes(sec) &&
+      (activeRole === 'SUPER_ADMIN' || Boolean(resolvedRoleDef?.allowedSections.includes(sec)));
+    const savedSection = localStorage.getItem(keys.section) as NavSection | null;
+    const roleDefaultSection =
+      resolvedRoleDef?.allowedSections.find((s) => portal.allowedSections.includes(s)) ??
+      portal.defaultSection;
+    const activeSection: NavSection =
+      savedSection && isSectionAllowed(savedSection) ? savedSection : roleDefaultSection;
+    const token = localStorage.getItem(keys.token);
+    return {
+      isAuthenticated: Boolean(savedAuth && roleValid && token),
+      activeRole,
+      activeSection,
+      token,
+    };
+  } catch {
+    return {
+      isAuthenticated: false,
+      activeRole: portal.defaultRole,
+      activeSection: portal.defaultSection,
+      token: null,
+    };
+  }
+}
 
 interface NewOrderPayload {
   orderType: OrderChannel;
@@ -79,6 +127,10 @@ interface LoginCredentials {
 }
 
 interface ErpContextValue {
+  portalId: PortalId;
+  activePortal: PortalConfig;
+  effectiveAllowedSections: NavSection[];
+  switchPortal: (nextPortal: PortalId) => void;
   isAuthenticated: boolean;
   login: (
     role?: UserRole,
@@ -109,6 +161,9 @@ interface ErpContextValue {
   biometricLogs: BiometricLog[];
   leaves: LeaveRequest[];
   expenses: ExpenseVoucher[];
+  categories: MasterCategory[];
+  units: MasterUnit[];
+  gstSlabs: MasterGstSlab[];
   pettyCash: PettyCashAdvance[];
   lastOrderToken: PosOrder | null;
   clearLastOrderToken: () => void;
@@ -145,6 +200,15 @@ interface ErpContextValue {
   updateLeaveStatus: (leaveId: string, status: 'APPROVED' | 'REJECTED') => void;
   addExpenseVoucher: (voucher: ExpenseVoucher) => void;
   approveExpenseVoucher: (voucherId: string) => void;
+  addMasterCategory: (payload: Omit<MasterCategory, 'id'>) => Promise<{ ok: boolean; error?: string }>;
+  toggleMasterCategory: (id: string, isActive: boolean) => Promise<void>;
+  deleteMasterCategory: (id: string) => Promise<void>;
+  addMasterUnit: (payload: Omit<MasterUnit, 'id'>) => Promise<{ ok: boolean; error?: string }>;
+  toggleMasterUnit: (id: string, isActive: boolean) => Promise<void>;
+  deleteMasterUnit: (id: string) => Promise<void>;
+  addGstSlab: (payload: Omit<MasterGstSlab, 'id'>) => Promise<{ ok: boolean; error?: string }>;
+  toggleGstSlab: (id: string, isActive: boolean) => Promise<void>;
+  deleteGstSlab: (id: string) => Promise<void>;
   reconcilePettyCash: (id: string) => void;
   financialSummary: {
     posRevenue: number;
@@ -164,41 +228,42 @@ function isNetworkFailure(err: unknown): boolean {
   return /failed to fetch|networkerror|load failed|fetch/i.test(err.message);
 }
 
+function getBackendErrorMessage(err: unknown, fallback: string): string {
+  if (isNetworkFailure(err)) {
+    return 'Server unreachable';
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.auth) === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [activeRole, setActiveRoleState] = useState<UserRole>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.role) as UserRole | null;
-      return saved && ROLE_DEFINITIONS.some((r) => r.id === saved) ? saved : 'SUPER_ADMIN';
-    } catch {
-      return 'SUPER_ADMIN';
-    }
-  });
-  const [activeSection, setActiveSectionState] = useState<NavSection>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.section) as NavSection | null;
-      return saved || 'overview';
-    } catch {
-      return 'overview';
-    }
-  });
+  const [portalId, setPortalId] = useState<PortalId>(() =>
+    resolvePortalId(window.location.pathname)
+  );
+  const activePortal = useMemo(() => getPortalConfig(portalId), [portalId]);
+
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
+    () => loadPortalSession(resolvePortalId(window.location.pathname)).isAuthenticated
+  );
+  const [activeRole, setActiveRoleState] = useState<UserRole>(
+    () => loadPortalSession(resolvePortalId(window.location.pathname)).activeRole
+  );
+  const [activeSection, setActiveSectionState] = useState<NavSection>(
+    () => loadPortalSession(resolvePortalId(window.location.pathname)).activeSection
+  );
   const [selectedTableNumber, setSelectedTableNumber] = useState<number | null>(1);
   const [tables, setTables] = useState<DiningTable[]>(INITIAL_TABLES);
-  const [items, setItems] = useState<MasterItem[]>(INITIAL_ITEMS);
-  const [boms, setBoms] = useState<RecipeBom[]>(INITIAL_BOMS);
-  const [purchases, setPurchases] = useState<PurchaseInvoice[]>(INITIAL_PURCHASES);
-  const [batches, setBatches] = useState<ProductionBatch[]>(INITIAL_BATCHES);
-  const [orders, setOrders] = useState<PosOrder[]>(INITIAL_ORDERS);
+  const [items, setItems] = useState<MasterItem[]>([]);
+  const [boms, setBoms] = useState<RecipeBom[]>([]);
+  const [purchases, setPurchases] = useState<PurchaseInvoice[]>([]);
+  const [batches, setBatches] = useState<ProductionBatch[]>([]);
+  const [orders, setOrders] = useState<PosOrder[]>([]);
   const [employees, setEmployees] = useState<Employee[]>(INITIAL_EMPLOYEES);
   const [biometricLogs, setBiometricLogs] = useState<BiometricLog[]>(INITIAL_BIOMETRIC_LOGS);
   const [leaves, setLeaves] = useState<LeaveRequest[]>(INITIAL_LEAVES);
-  const [expenses, setExpenses] = useState<ExpenseVoucher[]>(INITIAL_EXPENSES);
+  const [expenses, setExpenses] = useState<ExpenseVoucher[]>([]);
+  const [categories, setCategories] = useState<MasterCategory[]>([]);
+  const [units, setUnits] = useState<MasterUnit[]>([]);
+  const [gstSlabs, setGstSlabs] = useState<MasterGstSlab[]>([]);
   const [pettyCash, setPettyCash] = useState<PettyCashAdvance[]>(INITIAL_PETTY_CASH);
   const [tokenCounter, setTokenCounter] = useState<number>(106);
   const [lastOrderToken, setLastOrderToken] = useState<PosOrder | null>(null);
@@ -207,52 +272,98 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [apiError, setApiError] = useState<string | null>(null);
   const syncInFlightRef = useRef(false);
 
-  const setActiveSection = useCallback((section: NavSection) => {
-    setActiveSectionState(section);
-    try {
-      localStorage.setItem(STORAGE_KEYS.section, section);
-    } catch {
-      // ignore storage failure
-    }
+  const syncPortalFromPath = useCallback(() => {
+    const nextId = resolvePortalId(window.location.pathname);
+    const session = loadPortalSession(nextId);
+    setPortalId(nextId);
+    setIsAuthenticated(session.isAuthenticated);
+    setActiveRoleState(session.activeRole);
+    setActiveSectionState(session.activeSection);
+    setApiToken(session.token);
   }, []);
+
+  useEffect(() => {
+    window.addEventListener('popstate', syncPortalFromPath);
+    window.addEventListener(PORTAL_CHANGE_EVENT, syncPortalFromPath);
+    return () => {
+      window.removeEventListener('popstate', syncPortalFromPath);
+      window.removeEventListener(PORTAL_CHANGE_EVENT, syncPortalFromPath);
+    };
+  }, [syncPortalFromPath]);
+
+  const switchPortal = useCallback((nextPortal: PortalId) => {
+    navigateToPortal(nextPortal);
+  }, []);
+
+  const setActiveSection = useCallback(
+    (section: NavSection) => {
+      const currentRoleDef = ROLE_DEFINITIONS.find((r) => r.id === activeRole);
+      const roleAllowed =
+        activeRole === 'SUPER_ADMIN' || Boolean(currentRoleDef?.allowedSections.includes(section));
+      if (!activePortal.allowedSections.includes(section) || !roleAllowed) {
+        return;
+      }
+      setActiveSectionState(section);
+      const keys = getPortalStorageKeys(portalId);
+      try {
+        localStorage.setItem(keys.section, section);
+      } catch {
+        // ignore storage failure
+      }
+    },
+    [activePortal, portalId, activeRole]
+  );
 
   const refreshFromBackend = useCallback(async () => {
     if (syncInFlightRef.current) return;
     syncInFlightRef.current = true;
     try {
-      const [remoteItems, remoteBoms, remoteOrders, remoteBatches, remotePurchases] =
-        await Promise.all([
-          fetchItemsApi(),
-          fetchBomsApi(),
-          fetchOrdersApi(),
-          fetchProductionBatchesApi(),
-          fetchPurchasesApi(),
-        ]);
+      const [
+        remoteItems,
+        remoteBoms,
+        remoteOrders,
+        remoteBatches,
+        remotePurchases,
+        remoteExpenses,
+        remoteMasterConfig,
+      ] = await Promise.all([
+        fetchItemsApi(),
+        fetchBomsApi(),
+        fetchOrdersApi(),
+        fetchProductionBatchesApi(),
+        fetchPurchasesApi(),
+        fetchExpensesApi(),
+        fetchMasterConfigApi(),
+      ]);
       setItems(remoteItems);
       setBoms(remoteBoms);
       setOrders(remoteOrders);
       setBatches(remoteBatches);
       setPurchases(remotePurchases);
+      setExpenses(remoteExpenses);
+      setCategories(remoteMasterConfig.categories);
+      setUnits(remoteMasterConfig.units);
+      setGstSlabs(remoteMasterConfig.gstSlabs);
       const maxToken = remoteOrders.reduce((max, o) => {
         const num = Number(o.tokenNo.replace(/\D/g, '')) || 0;
         return Math.max(max, num);
       }, 105);
       setTokenCounter(maxToken + 1);
       setApiStatus('online');
+      setApiError(null);
       setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch (err) {
       setApiStatus('offline');
-      if (!isNetworkFailure(err) && err instanceof Error) {
-        setApiError(err.message);
-      }
+      setApiError(getBackendErrorMessage(err, 'Failed to load data from backend server.'));
     } finally {
       syncInFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
+    const keys = getPortalStorageKeys(portalId);
     try {
-      const savedToken = localStorage.getItem(STORAGE_KEYS.token);
+      const savedToken = localStorage.getItem(keys.token);
       if (savedToken) setApiToken(savedToken);
     } catch {
       // ignore storage failure
@@ -260,7 +371,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isAuthenticated) {
       void refreshFromBackend();
     }
-  }, [isAuthenticated, refreshFromBackend]);
+  }, [isAuthenticated, portalId, refreshFromBackend]);
 
   useEffect(() => {
     if (!isAuthenticated || (activeSection !== 'kds' && activeSection !== 'token-display')) {
@@ -287,28 +398,47 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [activeRole]
   );
 
+  const effectiveAllowedSections = useMemo(
+    () =>
+      activePortal.allowedSections.filter(
+        (sec) => roleDef.allowedSections.includes(sec) || activeRole === 'SUPER_ADMIN'
+      ),
+    [activePortal, roleDef, activeRole]
+  );
+
   const setActiveRole = (role: UserRole) => {
+    if (!activePortal.allowedRoles.includes(role)) {
+      return;
+    }
+    const keys = getPortalStorageKeys(portalId);
     setActiveRoleState(role);
     try {
-      localStorage.setItem(STORAGE_KEYS.role, role);
+      localStorage.setItem(keys.role, role);
     } catch {
       // ignore storage failure
     }
     const nextRoleDef = ROLE_DEFINITIONS.find((r) => r.id === role);
-    if (nextRoleDef && !nextRoleDef.allowedSections.includes(activeSection)) {
+    if (
+      nextRoleDef &&
+      !nextRoleDef.allowedSections.includes(activeSection) &&
+      activePortal.allowedSections.includes(nextRoleDef.allowedSections[0])
+    ) {
       setActiveSection(nextRoleDef.allowedSections[0]);
     }
     loginStaff(role)
       .then((res) => {
         setApiToken(res.token);
         try {
-          localStorage.setItem(STORAGE_KEYS.token, res.token);
+          localStorage.setItem(keys.token, res.token);
         } catch {
           // ignore
         }
       })
-      .catch(() => {
-        // Offline mode continues cleanly
+      .catch((err) => {
+        if (isNetworkFailure(err)) {
+          setApiStatus('offline');
+        }
+        setApiError(getBackendErrorMessage(err, 'Failed to switch active role.'));
       });
   };
 
@@ -317,58 +447,69 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     initialSection?: NavSection,
     credentials?: LoginCredentials
   ): Promise<{ ok: boolean; error?: string }> => {
-    const targetRole = role ?? activeRole;
-    const applyAuthenticatedSession = () => {
-      setActiveRoleState(targetRole);
-      const nextRoleDef = ROLE_DEFINITIONS.find((r) => r.id === targetRole);
+    const requestedRole = role ?? activePortal.defaultRole;
+    const keys = getPortalStorageKeys(portalId);
+
+    const applyAuthenticatedSession = (resolvedRole: UserRole) => {
+      if (!activePortal.allowedRoles.includes(resolvedRole)) {
+        return false;
+      }
+      setActiveRoleState(resolvedRole);
       const targetSection =
-        initialSection ?? (nextRoleDef ? nextRoleDef.allowedSections[0] : 'overview');
-      setActiveSection(targetSection);
+        initialSection && activePortal.allowedSections.includes(initialSection)
+          ? initialSection
+          : activePortal.defaultSection;
+      setActiveSectionState(targetSection);
       setIsAuthenticated(true);
       try {
-        localStorage.setItem(STORAGE_KEYS.auth, 'true');
-        localStorage.setItem(STORAGE_KEYS.role, targetRole);
-        localStorage.setItem(STORAGE_KEYS.section, targetSection);
+        localStorage.setItem(keys.auth, 'true');
+        localStorage.setItem(keys.role, resolvedRole);
+        localStorage.setItem(keys.section, targetSection);
       } catch {
         // ignore storage error
       }
+      return true;
     };
 
     try {
       const res = await loginStaff(
         credentials?.email
-          ? { email: credentials.email, role: targetRole, password: credentials.password }
-          : { role: targetRole, password: credentials?.password }
+          ? { email: credentials.email, role: requestedRole, password: credentials.password }
+          : { role: requestedRole, password: credentials?.password }
       );
+      const authenticatedRole = res.user.role;
+      if (!activePortal.allowedRoles.includes(authenticatedRole)) {
+        return {
+          ok: false,
+          error: `This account does not have access to ${activePortal.title}.`,
+        };
+      }
       setApiToken(res.token);
       try {
-        localStorage.setItem(STORAGE_KEYS.token, res.token);
+        localStorage.setItem(keys.token, res.token);
       } catch {
         // ignore
       }
       setApiStatus('online');
       setApiError(null);
-      applyAuthenticatedSession();
+      applyAuthenticatedSession(authenticatedRole);
       void refreshFromBackend();
       return { ok: true };
     } catch (err) {
       if (isNetworkFailure(err)) {
-        // Offline demo fallback when backend is not reachable
         setApiStatus('offline');
-        applyAuthenticatedSession();
-        return { ok: true };
       }
-      const message = err instanceof Error ? err.message : 'Unable to sign in';
-      return { ok: false, error: message };
+      return { ok: false, error: getBackendErrorMessage(err, 'Unable to sign in') };
     }
   };
 
   const logout = () => {
+    const keys = getPortalStorageKeys(portalId);
     setApiToken(null);
     setIsAuthenticated(false);
     try {
-      localStorage.removeItem(STORAGE_KEYS.token);
-      localStorage.removeItem(STORAGE_KEYS.auth);
+      localStorage.removeItem(keys.token);
+      localStorage.removeItem(keys.auth);
     } catch {
       // ignore
     }
@@ -413,19 +554,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    // Real-time automated deduction of finished counter stock
-    setItems((prev) =>
-      prev.map((item) => {
-        const ordered = payload.items.find((o) => o.itemId === item.id);
-        if (!ordered) return item;
-        const nextCounter = Math.max(0, (item.counterStock ?? item.storeStock) - ordered.qty);
-        return {
-          ...item,
-          counterStock: nextCounter,
-          storeStock: Math.max(0, item.storeStock - ordered.qty),
-        };
-      })
-    );
+    // Real-time automated deduction of menu counterStock AND BOM-linked Kitchen Bases / Raw Materials
+    setItems((prev) => applyOrderStockDeductions(prev, boms, payload.items));
 
     setLastOrderToken(newOrder);
 
@@ -448,9 +578,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch((err) => {
         if (isNetworkFailure(err)) {
           setApiStatus('offline');
-          return;
         }
-        setApiError(err instanceof Error ? err.message : 'Failed to save order to backend');
+        setApiError(getBackendErrorMessage(err, 'Failed to save order to backend'));
+        void refreshFromBackend();
       });
 
     return newOrder;
@@ -478,9 +608,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .catch((err) => {
           if (isNetworkFailure(err)) {
             setApiStatus('offline');
-            return;
           }
-          setApiError(err instanceof Error ? err.message : 'Failed to update KOT status');
+          setApiError(getBackendErrorMessage(err, 'Failed to update KOT status'));
           void refreshFromBackend();
         });
     }
@@ -506,23 +635,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       if (isNetworkFailure(err)) {
         setApiStatus('offline');
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, status: 'VOIDED', voidReason: reason } : o))
-        );
-        setItems((prev) =>
-          prev.map((item) => {
-            const ordered = target.items.find((o) => o.itemId === item.id);
-            if (!ordered) return item;
-            return {
-              ...item,
-              counterStock: (item.counterStock ?? 0) + ordered.qty,
-              storeStock: item.storeStock + ordered.qty,
-            };
-          })
-        );
-        return { ok: true };
       }
-      const message = err instanceof Error ? err.message : 'Failed to void KOT order';
+      const message = getBackendErrorMessage(err, 'Failed to cancel KOT order');
+      setApiError(message);
       return { ok: false, error: message };
     }
   };
@@ -538,9 +653,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       if (isNetworkFailure(err)) {
         setApiStatus('offline');
-        return { ok: true };
       }
-      const message = err instanceof Error ? err.message : 'Failed to create item';
+      const message = getBackendErrorMessage(err, 'Failed to create item');
       setApiError(message);
       setItems((prev) => prev.filter((i) => i.id !== item.id));
       return { ok: false, error: message };
@@ -561,9 +675,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       if (isNetworkFailure(err)) {
         setApiStatus('offline');
-        return { ok: true };
       }
-      const message = err instanceof Error ? err.message : 'Failed to update item';
+      const message = getBackendErrorMessage(err, 'Failed to update item');
       setApiError(message);
       void refreshFromBackend();
       return { ok: false, error: message };
@@ -582,9 +695,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       if (isNetworkFailure(err)) {
         setApiStatus('offline');
-        return { ok: true };
       }
-      const message = err instanceof Error ? err.message : 'Failed to remove item';
+      const message = getBackendErrorMessage(err, 'Failed to remove item');
       setApiError(message);
       setItems(previous);
       return { ok: false, error: message };
@@ -603,9 +715,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       if (isNetworkFailure(err)) {
         setApiStatus('offline');
-        return { ok: true };
       }
-      const message = err instanceof Error ? err.message : 'Failed to save BOM recipe';
+      const message = getBackendErrorMessage(err, 'Failed to save BOM recipe');
       setApiError(message);
       setBoms(previous);
       return { ok: false, error: message };
@@ -623,9 +734,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       if (isNetworkFailure(err)) {
         setApiStatus('offline');
-        return { ok: true };
       }
-      const message = err instanceof Error ? err.message : 'Failed to delete BOM recipe';
+      const message = getBackendErrorMessage(err, 'Failed to delete BOM recipe');
       setApiError(message);
       setBoms(previous);
       return { ok: false, error: message };
@@ -658,9 +768,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch((err) => {
         if (isNetworkFailure(err)) {
           setApiStatus('offline');
-          return;
         }
-        setApiError(err instanceof Error ? err.message : 'Failed to save purchase GRN');
+        setApiError(getBackendErrorMessage(err, 'Failed to save purchase GRN'));
         void refreshFromBackend();
       });
   };
@@ -677,9 +786,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch((err) => {
         if (isNetworkFailure(err)) {
           setApiStatus('offline');
-          return;
         }
-        setApiError(err instanceof Error ? err.message : 'Failed to update invoice payment');
+        setApiError(getBackendErrorMessage(err, 'Failed to update invoice payment'));
         void refreshFromBackend();
       });
   };
@@ -706,9 +814,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch((err) => {
         if (isNetworkFailure(err)) {
           setApiStatus('offline');
-          return;
         }
-        setApiError(err instanceof Error ? err.message : 'Failed to start production batch');
+        setApiError(getBackendErrorMessage(err, 'Failed to start production batch'));
         void refreshFromBackend();
       });
   };
@@ -741,9 +848,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch((err) => {
         if (isNetworkFailure(err)) {
           setApiStatus('offline');
-          return;
         }
-        setApiError(err instanceof Error ? err.message : 'Failed to complete batch');
+        setApiError(getBackendErrorMessage(err, 'Failed to complete batch'));
         void refreshFromBackend();
       });
   };
@@ -765,8 +871,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         item.id === targetBatch.targetItemId
           ? {
               ...item,
-              counterStock: (item.counterStock ?? 0) + qtyToAdd,
-              storeStock: item.storeStock + qtyToAdd,
+              counterStock: Math.round(((item.counterStock ?? 0) + qtyToAdd) * 100) / 100,
             }
           : item
       )
@@ -780,9 +885,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch((err) => {
         if (isNetworkFailure(err)) {
           setApiStatus('offline');
-          return;
         }
-        setApiError(err instanceof Error ? err.message : 'Failed to dispatch batch');
+        setApiError(getBackendErrorMessage(err, 'Failed to dispatch batch'));
         void refreshFromBackend();
       });
   };
@@ -814,12 +918,161 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addExpenseVoucher = (voucher: ExpenseVoucher) => {
     setExpenses((prev) => [voucher, ...prev]);
+    createExpenseApi(voucher)
+      .then((saved) => {
+        setExpenses((prev) => prev.map((e) => (e.id === voucher.id ? saved : e)));
+        setApiStatus('online');
+        setApiError(null);
+      })
+      .catch((err) => {
+        if (isNetworkFailure(err)) {
+          setApiStatus('offline');
+        }
+        setApiError(getBackendErrorMessage(err, 'Failed to save expense voucher'));
+        void refreshFromBackend();
+      });
   };
 
   const approveExpenseVoucher = (voucherId: string) => {
     setExpenses((prev) =>
-      prev.map((e) => (e.id === voucherId ? { ...e, approvalStatus: 'APPROVED' } : e))
+      prev.map((e) => (e.id === voucherId ? { ...e, approvalStatus: 'APPROVED' as const } : e))
     );
+    approveExpenseApi(voucherId)
+      .then((saved) => {
+        setExpenses((prev) => prev.map((e) => (e.id === voucherId ? saved : e)));
+        setApiStatus('online');
+        setApiError(null);
+      })
+      .catch((err) => {
+        if (isNetworkFailure(err)) {
+          setApiStatus('offline');
+        }
+        setApiError(getBackendErrorMessage(err, 'Failed to approve expense voucher'));
+        void refreshFromBackend();
+      });
+  };
+
+  const addMasterCategory = async (
+    payload: Omit<MasterCategory, 'id'>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await createCategoryApi(payload);
+      setCategories((prev) => [...prev, saved]);
+      setApiStatus('online');
+      setApiError(null);
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to save category');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const toggleMasterCategory = async (id: string, isActive: boolean) => {
+    setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, isActive } : c)));
+    try {
+      const saved = await updateCategoryApi(id, { isActive });
+      setCategories((prev) => prev.map((c) => (c.id === id ? saved : c)));
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      setApiError(getBackendErrorMessage(err, 'Failed to update category'));
+      void refreshFromBackend();
+    }
+  };
+
+  const deleteMasterCategory = async (id: string) => {
+    const prev = categories;
+    setCategories((cur) => cur.filter((c) => c.id !== id));
+    try {
+      await deleteCategoryApi(id);
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      setApiError(getBackendErrorMessage(err, 'Failed to delete category'));
+      setCategories(prev);
+    }
+  };
+
+  const addMasterUnit = async (
+    payload: Omit<MasterUnit, 'id'>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await createUnitApi(payload);
+      setUnits((prev) => [...prev, saved]);
+      setApiStatus('online');
+      setApiError(null);
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to save unit');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const toggleMasterUnit = async (id: string, isActive: boolean) => {
+    setUnits((prev) => prev.map((u) => (u.id === id ? { ...u, isActive } : u)));
+    try {
+      const saved = await updateUnitApi(id, { isActive });
+      setUnits((prev) => prev.map((u) => (u.id === id ? saved : u)));
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      setApiError(getBackendErrorMessage(err, 'Failed to update unit'));
+      void refreshFromBackend();
+    }
+  };
+
+  const deleteMasterUnit = async (id: string) => {
+    const prev = units;
+    setUnits((cur) => cur.filter((u) => u.id !== id));
+    try {
+      await deleteUnitApi(id);
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      setApiError(getBackendErrorMessage(err, 'Failed to delete unit'));
+      setUnits(prev);
+    }
+  };
+
+  const addGstSlab = async (
+    payload: Omit<MasterGstSlab, 'id'>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await createGstSlabApi(payload);
+      setGstSlabs((prev) => [...prev, saved].sort((a, b) => a.ratePct - b.ratePct));
+      setApiStatus('online');
+      setApiError(null);
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to save GST slab');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const toggleGstSlab = async (id: string, isActive: boolean) => {
+    setGstSlabs((prev) => prev.map((g) => (g.id === id ? { ...g, isActive } : g)));
+    try {
+      const saved = await updateGstSlabApi(id, { isActive });
+      setGstSlabs((prev) => prev.map((g) => (g.id === id ? saved : g)));
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      setApiError(getBackendErrorMessage(err, 'Failed to update GST slab'));
+      void refreshFromBackend();
+    }
+  };
+
+  const deleteGstSlab = async (id: string) => {
+    const prev = gstSlabs;
+    setGstSlabs((cur) => cur.filter((g) => g.id !== id));
+    try {
+      await deleteGstSlabApi(id);
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      setApiError(getBackendErrorMessage(err, 'Failed to delete GST slab'));
+      setGstSlabs(prev);
+    }
   };
 
   const reconcilePettyCash = (id: string) => {
@@ -877,6 +1130,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   return (
     <ErpContext.Provider
       value={{
+        portalId,
+        activePortal,
+        effectiveAllowedSections,
+        switchPortal,
         isAuthenticated,
         login,
         logout,
@@ -903,6 +1160,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         biometricLogs,
         leaves,
         expenses,
+        categories,
+        units,
+        gstSlabs,
         pettyCash,
         lastOrderToken,
         clearLastOrderToken: () => setLastOrderToken(null),
@@ -923,6 +1183,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateLeaveStatus,
         addExpenseVoucher,
         approveExpenseVoucher,
+        addMasterCategory,
+        toggleMasterCategory,
+        deleteMasterCategory,
+        addMasterUnit,
+        toggleMasterUnit,
+        deleteMasterUnit,
+        addGstSlab,
+        toggleGstSlab,
+        deleteGstSlab,
         reconcilePettyCash,
         financialSummary,
       }}

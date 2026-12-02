@@ -11,23 +11,28 @@ import { TokenDisplayPage } from './components/TokenDisplayPage';
 import { ProductionPage } from './components/ProductionPage';
 import { DispatchPage } from './components/DispatchPage';
 import { MastersBomPage } from './components/MastersBomPage';
+import { CategoryUnitGstPage } from './components/CategoryUnitGstPage';
 import { ProcurementPage } from './components/ProcurementPage';
 import { InventoryPage } from './components/InventoryPage';
 // import { EmployeesPage } from './components/EmployeesPage';
-// import { ExpensesPage } from './components/ExpensesPage';
+import { ExpensesPage } from './components/ExpensesPage';
 // import { FinancePage } from './components/FinancePage';
-// import { ReportsPage } from './components/ReportsPage';
+import { ReportsPage } from './components/ReportsPage';
 // import { AccessControlPage } from './components/AccessControlPage';
 
 const ErpRouter: React.FC = () => {
-  const { isAuthenticated, activeSection } = useErp();
+  const { isAuthenticated, activeSection, activePortal, effectiveAllowedSections } = useErp();
 
   if (!isAuthenticated) {
     return <LoginPage />;
   }
 
+  const safeSection = effectiveAllowedSections.includes(activeSection)
+    ? activeSection
+    : (effectiveAllowedSections[0] ?? activePortal.defaultSection);
+
   const renderSection = () => {
-    switch (activeSection) {
+    switch (safeSection) {
       case 'overview':
         return <OverviewPage />;
       case 'tablet-order':
@@ -46,20 +51,28 @@ const ErpRouter: React.FC = () => {
         return <DispatchPage />;
       case 'menu-master':
         return <MastersBomPage mode="MENU" />;
+      case 'kitchen-master':
+        return <MastersBomPage mode="KITCHEN" />;
       case 'masters-bom':
         return <MastersBomPage mode="ITEMS" />;
+      case 'category-master':
+        return <CategoryUnitGstPage mode="CATEGORIES" />;
+      case 'unit-master':
+        return <CategoryUnitGstPage mode="UNITS" />;
+      case 'gst-master':
+        return <CategoryUnitGstPage mode="GST" />;
       case 'procurement':
         return <ProcurementPage />;
       case 'inventory':
         return <InventoryPage />;
       // case 'employees':
       //   return <EmployeesPage />;
-      // case 'expenses':
-      //   return <ExpensesPage />;
+      case 'expenses':
+        return <ExpensesPage />;
       // case 'finance':
       //   return <FinancePage />;
-      // case 'reports':
-      //   return <ReportsPage />;
+      case 'reports':
+        return <ReportsPage />;
       // case 'access':
       //   return <AccessControlPage />;
       default:
