@@ -136,16 +136,44 @@ ordersRouter.post('/', async (req, res) => {
       include: { items: true },
     });
 
-    // Deduct counterStock and storeStock for menu items
+    // Deduct counterStock for menu items AND deduct linked Central Kitchen bases / raw materials via BOM
     for (const line of payload.items) {
       const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
       if (!master) continue;
       const nextCounter = Math.max(0, (master.counterStock ?? master.storeStock) - line.qty);
-      const nextStore = Math.max(0, master.storeStock - line.qty);
       await tx.masterItem.update({
         where: { id: master.id },
-        data: { counterStock: nextCounter, storeStock: nextStore },
+        data: { counterStock: nextCounter },
       });
+
+      const bom = await tx.recipeBom.findUnique({
+        where: { targetItemId: line.itemId },
+        include: { ingredients: true },
+      });
+      if (bom && bom.batchYieldQty > 0) {
+        const ratio = line.qty / bom.batchYieldQty;
+        for (const ing of bom.ingredients) {
+          const ingItem = await tx.masterItem.findUnique({ where: { id: ing.itemId } });
+          if (!ingItem) continue;
+          const usedQty = Math.round(ing.grossQty * ratio * 1000) / 1000;
+          if (ingItem.type === 'SEMI_FINISHED') {
+            const currentOutlet = ingItem.counterStock ?? ingItem.storeStock;
+            await tx.masterItem.update({
+              where: { id: ingItem.id },
+              data: {
+                counterStock: Math.max(0, Math.round((currentOutlet - usedQty) * 100) / 100),
+              },
+            });
+          } else {
+            await tx.masterItem.update({
+              where: { id: ingItem.id },
+              data: {
+                storeStock: Math.max(0, Math.round((ingItem.storeStock - usedQty) * 100) / 100),
+              },
+            });
+          }
+        }
+      }
     }
 
     return order;

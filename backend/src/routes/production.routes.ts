@@ -163,8 +163,7 @@ productionRouter.post('/batches/:id/dispatch', async (req, res) => {
       await tx.masterItem.update({
         where: { id: target.id },
         data: {
-          counterStock: (target.counterStock ?? 0) + addQty,
-          storeStock: target.storeStock + addQty,
+          counterStock: Math.round(((target.counterStock ?? 0) + addQty) * 100) / 100,
         },
       });
     }
