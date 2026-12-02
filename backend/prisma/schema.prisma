@@ -1,0 +1,276 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  STOREKEEPER
+  PRODUCTION_SUPERVISOR
+  ACCOUNTS_ADMIN
+  POS_CASHIER
+}
+
+enum ItemType {
+  RAW_MATERIAL
+  SEMI_FINISHED
+  FINISHED_MENU
+}
+
+enum OrderStatus {
+  PREPARING
+  READY
+  COLLECTED
+  VOIDED
+}
+
+enum OrderChannel {
+  SELF_SERVICE
+  TAKEAWAY
+  DINE_IN
+  SWIGGY
+  ZOMATO
+  ZAROZ
+}
+
+enum PaymentMode {
+  UPI
+  CASH
+  CARD
+}
+
+enum BatchStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  DISPATCHED
+}
+
+enum VarianceFlag {
+  OK
+  WARNING
+  CRITICAL
+}
+
+enum PurchasePaymentMode {
+  CREDIT
+  CASH
+  UPI
+}
+
+enum PurchasePaymentStatus {
+  PAID
+  PENDING
+  PARTIAL
+}
+
+model StaffUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  personName   String
+  role         UserRole @unique
+  label        String
+  shortLabel   String
+  description  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Customer {
+  id         String     @id @default(cuid())
+  phone      String     @unique
+  name       String
+  verifiedAt DateTime   @default(now())
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  orders     PosOrder[]
+}
+
+model OtpSession {
+  id        String   @id @default(cuid())
+  phone     String
+  name      String
+  otpCode   String
+  verified  Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone, otpCode])
+}
+
+model MasterItem {
+  id                    String    @id
+  sku                   String    @unique
+  name                  String
+  description           String?
+  portionSummary        String?
+  type                  ItemType
+  category              String
+  counterStall          String?
+  isBestseller          Boolean   @default(false)
+  isVeg                 Boolean   @default(true)
+  purchaseUnit          String
+  issueUnit             String
+  sellUnit              String?
+  purchaseToIssueFactor Float     @default(1)
+  storeStock            Float     @default(0)
+  reorderLevel          Float     @default(0)
+  counterStock          Float?
+  counterMinThreshold   Float?
+  unitCost              Float     @default(0)
+  sellingPrice          Float?
+  gstPct                Float     @default(5)
+  prepTimeMins          Int?
+  imageUrl              String?   @db.Text
+  artworkKey            String?
+  spiceOptions          Json?
+  addons                Json?
+  isActive              Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  bomTarget             RecipeBom?      @relation("BomTargetItem")
+  bomIngredientRefs     BomIngredient[] @relation("BomIngredientItem")
+}
+
+model RecipeBom {
+  id               String          @id
+  targetItemId     String          @unique
+  targetItem       MasterItem      @relation("BomTargetItem", fields: [targetItemId], references: [id], onDelete: Cascade)
+  targetItemName   String
+  targetType       ItemType
+  batchYieldQty    Float
+  batchYieldUnit   String
+  expectedYieldPct Float
+  ingredients      BomIngredient[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+}
+
+model BomIngredient {
+  id          String     @id @default(cuid())
+  bomId       String
+  bom         RecipeBom  @relation(fields: [bomId], references: [id], onDelete: Cascade)
+  itemId      String
+  item        MasterItem @relation("BomIngredientItem", fields: [itemId], references: [id])
+  itemName    String
+  grossQty    Float
+  unit        String
+  trimLossPct Float
+  netQty      Float
+  costPerUnit Float
+}
+
+model OrderSequence {
+  id        Int @id @default(1)
+  lastToken Int @default(100)
+}
+
+model PosOrder {
+  id            String         @id
+  tokenNo       String         @unique
+  tableNumber   Int?
+  customerId    String?
+  customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName  String?
+  customerPhone String?
+  orderType     OrderChannel
+  paymentMode   PaymentMode
+  status        OrderStatus    @default(PREPARING)
+  cashierName   String
+  subtotal      Float
+  gstTotal      Float
+  grandTotal    Float
+  voidReason    String?
+  createdAt     DateTime       @default(now())
+  readyAt       DateTime?
+  collectedAt   DateTime?
+  updatedAt     DateTime       @updatedAt
+  items         PosOrderItem[]
+
+  @@index([status, createdAt])
+  @@index([customerPhone])
+}
+
+model PosOrderItem {
+  id                String   @id @default(cuid())
+  orderId           String
+  order             PosOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  itemId            String
+  name              String
+  qty               Int
+  price             Float
+  gstPct            Float
+  isVeg             Boolean  @default(true)
+  customizationNote String?
+}
+
+model ProductionBatch {
+  id               String               @id
+  batchCode        String               @unique
+  targetItemId     String
+  targetItemName   String
+  plannedQty       Float
+  actualOutputQty  Float                @default(0)
+  unit             String
+  expectedYieldPct Float
+  actualYieldPct   Float                @default(0)
+  varianceQty      Float                @default(0)
+  varianceFlag     VarianceFlag         @default(OK)
+  status           BatchStatus          @default(IN_PROGRESS)
+  supervisor       String
+  startedAt        String
+  dispatchedAt     String?
+  counterName      String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  issuedMaterials  BatchMaterialIssue[]
+}
+
+model BatchMaterialIssue {
+  id          String          @id @default(cuid())
+  batchId     String
+  batch       ProductionBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  itemId      String
+  itemName    String
+  unit        String
+  grossWeight Float
+  trimWastage Float
+  netConsumed Float
+  cost        Float
+}
+
+model PurchaseInvoice {
+  id            String                @id
+  invoiceNo     String                @unique
+  supplierName  String
+  supplierGstin String
+  date          String
+  paymentMode   PurchasePaymentMode
+  paymentStatus PurchasePaymentStatus @default(PENDING)
+  subtotal      Float
+  gstAmount     Float
+  grandTotal    Float
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  items         PurchaseLineItem[]
+}
+
+model PurchaseLineItem {
+  id         String          @id @default(cuid())
+  purchaseId String
+  purchase   PurchaseInvoice @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  itemId     String
+  itemName   String
+  qty        Float
+  unit       String
+  rate       Float
+  gstPct     Float
+  total      Float
+}
+
