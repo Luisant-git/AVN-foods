@@ -272,7 +272,7 @@ const SearchableItemDropdown: React.FC<{
 };
 
 export const ProcurementPage: React.FC = () => {
-  const { purchases, items, addPurchaseInvoice, markPurchasePaid } = useErp();
+  const { purchases, items, gstSlabs, addPurchaseInvoice, markPurchasePaid, addExpenseVoucher, roleDef } = useErp();
 
   const purchasableItems = useMemo(() => {
     const order = { RAW_MATERIAL: 0, SEMI_FINISHED: 1, FINISHED_MENU: 2 };
@@ -288,6 +288,11 @@ export const ProcurementPage: React.FC = () => {
   const [invoiceNo, setInvoiceNo] = useState('INV-KAV-8852');
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [paymentMode, setPaymentMode] = useState<'CREDIT' | 'CASH' | 'UPI'>('CREDIT');
+  const [transportChg, setTransportChg] = useState<string>('');
+  const [wagesChg, setWagesChg] = useState<string>('');
+
+  const sanitizeDecimalInput = (raw: string): string | null =>
+    /^\d*(\.\d{0,2})?$/.test(raw) ? raw : null;
   const [draftLines, setDraftLines] = useState<DraftLine[]>([
     {
       itemId: purchasableItems[0]?.id ?? '',
@@ -333,6 +338,8 @@ export const ProcurementPage: React.FC = () => {
     const defaultItem = purchasableItems[0];
     setInvoiceNo(`INV-${Date.now().toString().slice(-4)}`);
     setInvoiceDate(new Date().toISOString().slice(0, 10));
+    setTransportChg('');
+    setWagesChg('');
     if (defaultItem) {
       setDraftLines([
         {
@@ -383,6 +390,42 @@ export const ProcurementPage: React.FC = () => {
     };
 
     addPurchaseInvoice(newInv);
+
+    const transportAmount = Math.round((Number(transportChg) || 0) * 100) / 100;
+    const wagesAmount = Math.round((Number(wagesChg) || 0) * 100) / 100;
+
+    if (transportAmount > 0) {
+      addExpenseVoucher({
+        id: `EXP-TRN-${Date.now().toString().slice(-4)}`,
+        voucherNo: `TRN-${newInv.invoiceNo}`,
+        date: newInv.date,
+        category: 'Transport Charges',
+        description: `Transport Chg. for ${newInv.invoiceNo} (${newInv.supplierName})`,
+        amount: transportAmount,
+        paymentMode: 'CASH',
+        paidBy: roleDef.personName,
+        hasReceiptImage: false,
+        approvalStatus: 'PENDING',
+      });
+    }
+
+    if (wagesAmount > 0) {
+      addExpenseVoucher({
+        id: `EXP-WAG-${Date.now().toString().slice(-4)}`,
+        voucherNo: `WAG-${newInv.invoiceNo}`,
+        date: newInv.date,
+        category: 'Loading & Unloading Wages',
+        description: `Wages for ${newInv.invoiceNo} (${newInv.supplierName})`,
+        amount: wagesAmount,
+        paymentMode: 'CASH',
+        paidBy: roleDef.personName,
+        hasReceiptImage: false,
+        approvalStatus: 'PENDING',
+      });
+    }
+
+    setTransportChg('');
+    setWagesChg('');
     setShowGrnModal(false);
   };
 
@@ -618,10 +661,7 @@ export const ProcurementPage: React.FC = () => {
                           />
                         </td>
                         <td className="px-2 py-2.5">
-                          <input
-                            type="number"
-                            min={0}
-                            max={28}
+                          <select
                             value={line.gstPct}
                             onChange={(e) =>
                               setDraftLines((prev) =>
@@ -630,8 +670,23 @@ export const ProcurementPage: React.FC = () => {
                                 )
                               )
                             }
-                            className="w-full rounded-lg border border-amber-200 bg-amber-50/40 px-2.5 py-2 text-right font-bold text-amber-800 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
-                          />
+                            className="w-full rounded-lg border border-amber-200 bg-amber-50/40 px-2 py-2 font-bold text-amber-800 focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                          >
+                            {Array.from(
+                              new Set([
+                                line.gstPct,
+                                ...(gstSlabs.filter((g) => g.isActive).length > 0
+                                  ? gstSlabs.filter((g) => g.isActive).map((g) => g.ratePct)
+                                  : [0, 5, 12, 18]),
+                              ])
+                            )
+                              .sort((a, b) => a - b)
+                              .map((rate) => (
+                                <option key={rate} value={rate}>
+                                  {rate}%
+                                </option>
+                              ))}
+                          </select>
                         </td>
                         <td className="px-3 py-2.5 text-right font-semibold text-blue-700 tabular-nums">
                           ₹{taxAmt.toFixed(0)}
@@ -659,6 +714,43 @@ export const ProcurementPage: React.FC = () => {
                   })}
                 </tbody>
               </table>
+            </div>
+
+            {/* Transport Chg & Wages (Right-aligned, Excluded from Supplier Invoice) */}
+            <div className="mt-4 flex flex-wrap items-end justify-end gap-4">
+              <div className="w-36">
+                <label className="block text-[11px] font-extrabold uppercase tracking-wide text-slate-900">
+                  Transport Chg.
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={transportChg}
+                  onChange={(e) => {
+                    const next = sanitizeDecimalInput(e.target.value);
+                    if (next !== null) setTransportChg(next);
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-right text-xs font-semibold text-slate-700 tabular-nums placeholder:text-slate-400 focus:border-[#FF5A1F] focus:outline-none"
+                />
+              </div>
+
+              <div className="w-36">
+                <label className="block text-[11px] font-extrabold uppercase tracking-wide text-slate-900">
+                  Wages
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={wagesChg}
+                  onChange={(e) => {
+                    const next = sanitizeDecimalInput(e.target.value);
+                    if (next !== null) setWagesChg(next);
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-right text-xs font-semibold text-slate-700 tabular-nums placeholder:text-slate-400 focus:border-[#FF5A1F] focus:outline-none"
+                />
+              </div>
             </div>
 
             {/* Colored Summary Cards + Action Buttons */}
