@@ -14,6 +14,7 @@ export type NavSection =
   | 'token-display'
   | 'production'
   | 'dispatch'
+  | 'menu-master'
   | 'masters-bom'
   | 'procurement'
   | 'inventory'
@@ -70,6 +71,7 @@ export interface MasterItem {
   counterStall?: string;
   isBestseller?: boolean;
   isVeg?: boolean;
+  isActive?: boolean;
   uom: UomConversion;
   storeStock: number;
   reorderLevel: number;

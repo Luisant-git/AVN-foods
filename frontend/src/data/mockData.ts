@@ -31,6 +31,7 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
       'token-display',
       'production',
       'dispatch',
+      'menu-master',
       'masters-bom',
       'procurement',
       'inventory',
@@ -48,7 +49,7 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     personName: 'Karthik Raj',
     description: 'Purchase entry, raw material GRN, stock adjustments, and production material issue.',
     badgeColor: 'bg-blue-50 text-blue-700 border-blue-200',
-    allowedSections: ['overview', 'procurement', 'inventory', 'masters-bom', 'production', 'reports'],
+    allowedSections: ['overview', 'procurement', 'inventory', 'menu-master', 'masters-bom', 'production', 'reports'],
   },
   {
     id: 'PRODUCTION_SUPERVISOR',
@@ -57,7 +58,7 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     personName: 'Chef Murugan',
     description: 'Batch production planning, yield/wastage entry, and kitchen-to-counter dispatch.',
     badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    allowedSections: ['overview', 'production', 'dispatch', 'masters-bom', 'kds', 'reports'],
+    allowedSections: ['overview', 'production', 'dispatch', 'menu-master', 'masters-bom', 'kds', 'reports'],
   },
   {
     id: 'ACCOUNTS_ADMIN',
