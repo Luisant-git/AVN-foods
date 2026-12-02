@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Package, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
+import { isPackagingConsumable } from '../data/mockData';
 import { ItemType, MasterItem } from '../types/erp';
+
+type StockTypeFilter = 'ALL' | ItemType | 'PACKAGING';
 
 export const InventoryPage: React.FC = () => {
   const { items, updateMasterItem, setActiveSection } = useErp();
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | ItemType>('ALL');
+  const [typeFilter, setTypeFilter] = useState<StockTypeFilter>('ALL');
   const [onlyLow, setOnlyLow] = useState(false);
 
   // Manual Stock Adjustment Modal state
@@ -16,7 +19,13 @@ export const InventoryPage: React.FC = () => {
   const [adjustCounterQty, setAdjustCounterQty] = useState<number>(0);
 
   const stockItems = items.filter((i) => {
-    if (typeFilter !== 'ALL' && i.type !== typeFilter) return false;
+    if (typeFilter === 'PACKAGING') {
+      if (!isPackagingConsumable(i.category)) return false;
+    } else if (typeFilter === 'RAW_MATERIAL') {
+      if (i.type !== 'RAW_MATERIAL' || isPackagingConsumable(i.category)) return false;
+    } else if (typeFilter !== 'ALL' && i.type !== typeFilter) {
+      return false;
+    }
     if (onlyLow && i.storeStock > i.reorderLevel) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -96,6 +105,7 @@ export const InventoryPage: React.FC = () => {
                 { id: 'RAW_MATERIAL', label: 'Raw Materials' },
                 { id: 'SEMI_FINISHED', label: 'Semi-Finished' },
                 { id: 'FINISHED_MENU', label: 'Finished Menu' },
+                { id: 'PACKAGING', label: 'Packaging & Consumables' },
               ] as const
             ).map((f) => (
               <button
