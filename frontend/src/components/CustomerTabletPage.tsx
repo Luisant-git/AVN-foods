@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { getCartArtwork, getContextualExtras, QUICK_EXTRAS } from '../data/mockData';
 import { useErp } from '../context/ErpContext';
+import { fetchCustomerOrdersApi, sendCustomerOtpApi, setApiToken, verifyCustomerOtpApi } from '../lib/api';
 import { MasterItem, PosOrder, PosOrderItem } from '../types/erp';
 import { DishArtwork } from './DishArtwork';
 import { ChannelLogo, UpiAppCircleBadges } from './OrderChannelBadge';
@@ -43,7 +44,10 @@ export const CustomerTabletPage: React.FC = () => {
     setActiveSection,
   } = useErp();
 
-  const menuItems = useMemo(() => items.filter((i) => i.type === 'FINISHED_MENU'), [items]);
+  const menuItems = useMemo(
+    () => items.filter((i) => i.type === 'FINISHED_MENU' && i.isActive !== false),
+    [items]
+  );
 
   const categories = [
     { id: 'Popular', label: 'Popular', icon: Star },
@@ -190,10 +194,32 @@ export const CustomerTabletPage: React.FC = () => {
     [cart, menuItems]
   );
 
+  const [remoteHistory, setRemoteHistory] = useState<PosOrder[]>([]);
+
+  useEffect(() => {
+    if (!verifiedCustomer) {
+      setRemoteHistory([]);
+      return;
+    }
+    let active = true;
+    fetchCustomerOrdersApi(verifiedCustomer.phone)
+      .then((list) => {
+        if (active) setRemoteHistory(list);
+      })
+      .catch(() => {
+        // fallback to context orders
+      });
+    return () => {
+      active = false;
+    };
+  }, [verifiedCustomer, orders.length]);
+
   const customerHistory = useMemo(() => {
     if (!verifiedCustomer) return [];
-    return orders.filter((o) => o.customerPhone === verifiedCustomer.phone);
-  }, [orders, verifiedCustomer]);
+    const localMatches = orders.filter((o) => o.customerPhone === verifiedCustomer.phone);
+    const seen = new Set(localMatches.map((o) => o.id));
+    return [...localMatches, ...remoteHistory.filter((o) => !seen.has(o.id))];
+  }, [orders, remoteHistory, verifiedCustomer]);
 
   const handleReorder = (ord: PosOrder) => {
     setCart(ord.items.map((line) => ({ ...line })));
@@ -219,7 +245,7 @@ export const CustomerTabletPage: React.FC = () => {
     setAuthError('');
   };
 
-  const handleSendOtp = (e: React.FormEvent) => {
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = loginName.trim();
     const cleanPhone = loginPhone.replace(/\D/g, '').slice(-10);
@@ -231,21 +257,51 @@ export const CustomerTabletPage: React.FC = () => {
       setAuthError('Please enter a valid 10-digit mobile number.');
       return;
     }
-    const demoCode = String(Math.floor(1000 + Math.random() * 9000));
-    setGeneratedOtp(demoCode);
+
+    try {
+      const res = await sendCustomerOtpApi(cleanName, cleanPhone);
+      setGeneratedOtp(res.demoOtp);
+    } catch {
+      const demoCode = String(Math.floor(1000 + Math.random() * 9000));
+      setGeneratedOtp(demoCode);
+    }
     setOtpInput('');
     setAuthError('');
     setOtpStep('OTP');
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (otpInput.trim() !== generatedOtp) {
-      setAuthError('Invalid OTP. Please enter the 4-digit OTP sent to your mobile.');
-      return;
-    }
     const cleanName = loginName.trim();
     const cleanPhone = loginPhone.replace(/\D/g, '').slice(-10);
+    const entered = otpInput.trim();
+
+    try {
+      const res = await verifyCustomerOtpApi(cleanPhone, entered, cleanName);
+      setApiToken(res.token);
+      const profile = { name: res.customer.name, phone: res.customer.phone };
+      setVerifiedCustomer(profile);
+      const shouldCheckout = checkoutAfterAuth;
+      resetAuthForm();
+      if (shouldCheckout) {
+        if (paymentMode === 'UPI') {
+          setShowUpiPayModal(true);
+        } else {
+          finalizeOrder(profile);
+        }
+      }
+      return;
+    } catch (err) {
+      if (entered !== generatedOtp) {
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : 'Invalid OTP. Please enter the 4-digit OTP sent to your mobile.'
+        );
+        return;
+      }
+    }
+
     const profile = { name: cleanName, phone: cleanPhone };
     setVerifiedCustomer(profile);
     const shouldCheckout = checkoutAfterAuth;
@@ -863,7 +919,11 @@ export const CustomerTabletPage: React.FC = () => {
                                       : 'bg-amber-100 text-amber-800'
                               }`}
                             >
-                              {ord.status === 'COLLECTED' ? 'COMPLETED' : ord.status}
+                              {ord.status === 'COLLECTED'
+                                ? 'COMPLETED'
+                                : ord.status === 'VOIDED'
+                                  ? 'CANCELLED'
+                                  : ord.status}
                             </span>
                           </div>
 
@@ -1211,11 +1271,18 @@ export const CustomerTabletPage: React.FC = () => {
                 <div className="flex items-center justify-between text-xs">
                   <button
                     type="button"
-                    onClick={() => {
-                      const nextCode = String(Math.floor(1000 + Math.random() * 9000));
-                      setGeneratedOtp(nextCode);
+                    onClick={async () => {
+                      const cleanName = loginName.trim();
+                      const cleanPhone = loginPhone.replace(/\D/g, '').slice(-10);
                       setOtpInput('');
                       setAuthError('');
+                      try {
+                        const res = await sendCustomerOtpApi(cleanName, cleanPhone);
+                        setGeneratedOtp(res.demoOtp);
+                      } catch {
+                        const nextCode = String(Math.floor(1000 + Math.random() * 9000));
+                        setGeneratedOtp(nextCode);
+                      }
                     }}
                     className="inline-flex items-center gap-1 font-bold text-slate-500 hover:text-slate-900"
                   >

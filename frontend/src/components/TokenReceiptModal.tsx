@@ -32,7 +32,7 @@ export const SerratedPaper: React.FC<SerratedPaperProps> = ({
 
   return (
     <div
-      className={`relative flex flex-col filter-[drop-shadow(0_6px_18px_rgba(15,23,42,0.08))] ${className}`}
+      className={`relative flex w-full min-w-0 flex-col filter-[drop-shadow(0_6px_18px_rgba(15,23,42,0.08))] ${className}`}
     >
       {/* Top Rounded-Wave Paper Cut Edge */}
       <svg
