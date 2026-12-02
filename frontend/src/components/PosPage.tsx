@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getCartArtwork, getContextualExtras, QUICK_EXTRAS } from '../data/mockData';
 import { useErp } from '../context/ErpContext';
+import { getAvailableMenuStock } from '../lib/inventory';
 import { MasterItem, OrderChannel, PosOrderItem } from '../types/erp';
 import { DishArtwork } from './DishArtwork';
 import { ChannelLogo, getChannelMeta, ORDER_CHANNELS, UpiAppCircleBadges } from './OrderChannelBadge';
@@ -31,14 +32,16 @@ interface DraftOrder {
 export const PosPage: React.FC = () => {
   const {
     items,
+    boms,
     placePosOrder,
     lastOrderToken,
     clearLastOrderToken,
     setActiveSection,
+    effectiveAllowedSections,
   } = useErp();
 
   const menuItems = useMemo(
-    () => items.filter((i) => i.type === 'FINISHED_MENU' && i.isActive !== false),
+    () => items.filter((i) => i.type === 'FINISHED_MENU'),
     [items]
   );
   const categories = useMemo(
@@ -51,6 +54,8 @@ export const PosPage: React.FC = () => {
   const [cart, setCart] = useState<PosOrderItem[]>([]);
   const [orderType, setOrderType] = useState<OrderChannel>('DINE_IN');
   const [paymentMode, setPaymentMode] = useState<'UPI' | 'CASH'>('UPI');
+  const [cashTendered, setCashTendered] = useState<string>('');
+  const [showCashModal, setShowCashModal] = useState(false);
   const [editingNoteIdx, setEditingNoteIdx] = useState<number | null>(null);
   const [noteInput, setNoteInput] = useState('');
   const [draftOrders, setDraftOrders] = useState<DraftOrder[]>([]);
@@ -86,8 +91,8 @@ export const PosPage: React.FC = () => {
   }, [menuItems, selectedCategory, searchQuery]);
 
   const addToCart = (item: MasterItem) => {
-    const available = item.counterStock ?? 0;
-    if (available <= 0) return;
+    const available = getAvailableMenuStock(item, items, boms);
+    if (item.isActive === false || available <= 0) return;
 
     setCart((prev) => {
       const existing = prev.find((c) => c.itemId === item.id);
@@ -190,7 +195,36 @@ export const PosPage: React.FC = () => {
       items: cart,
     });
     setCart([]);
+    setCashTendered('');
+    setShowCashModal(false);
     setMobileCartOpen(false);
+  };
+
+  const handleBillClick = () => {
+    if (cart.length === 0) return;
+    if (paymentMode === 'CASH') {
+      setCashTendered('');
+      setShowCashModal(true);
+      return;
+    }
+    handlePlaceOrder();
+  };
+
+  const getPortionChips = (item: MasterItem): string[] => {
+    if (item.portionSummary?.trim()) {
+      return item.portionSummary
+        .split('+')
+        .map((s) => s.replace(/Portioned CK\s+/i, '').trim())
+        .filter(Boolean)
+        .slice(0, 3);
+    }
+    const bom = boms.find((b) => b.targetItemId === item.id);
+    if (!bom || bom.batchYieldQty <= 0 || bom.ingredients.length === 0) return [];
+    return bom.ingredients.slice(0, 2).map((ing) => {
+      const perServe = Math.round((ing.grossQty / bom.batchYieldQty) * 100) / 100;
+      const shortName = ing.itemName.split(' ').slice(0, 2).join(' ');
+      return `${perServe} ${ing.unit} ${shortName}`;
+    });
   };
 
   return (
@@ -201,20 +235,24 @@ export const PosPage: React.FC = () => {
           <h2 className="text-lg font-extrabold text-slate-900">Counter POS</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setActiveSection('tablet-order')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF6B2B] px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#E5581C]"
-          >
-            <Tablet className="h-3.5 w-3.5" />
-            Customer Tablets
-          </button>
-          <button
-            onClick={() => setActiveSection('kds')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-          >
-            <QrCode className="h-3.5 w-3.5 text-slate-500" />
-            QR &amp; KDS Orders
-          </button>
+          {effectiveAllowedSections.includes('tablet-order') && (
+            <button
+              onClick={() => setActiveSection('tablet-order')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF6B2B] px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#E5581C]"
+            >
+              <Tablet className="h-3.5 w-3.5" />
+              Customer Tablets
+            </button>
+          )}
+          {effectiveAllowedSections.includes('kds') && (
+            <button
+              onClick={() => setActiveSection('kds')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <QrCode className="h-3.5 w-3.5 text-slate-500" />
+              QR &amp; KDS Orders
+            </button>
+          )}
           {/* Table Order button commented out — common self-service order flow */}
           {draftOrders.length > 0 && (
             <button
@@ -231,84 +269,108 @@ export const PosPage: React.FC = () => {
 
       {/* Main 2-Column POS Layout */}
       <div className="grid grid-cols-1 gap-4 pb-20 lg:grid-cols-12 lg:gap-5 lg:pb-0">
-        {/* Left: Search, Category Pills & Product Grid */}
-        <div className="space-y-3.5 rounded-none border border-[#E5E7EB] bg-white p-3.5 sm:p-4 lg:col-span-7 xl:col-span-8">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <Search className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        {/* Left: Inline Category Tabs + Search & Product Grid */}
+        <div className="space-y-3.5 rounded-xl border border-[#E5E7EB] bg-white p-3.5 sm:p-4 lg:col-span-7 xl:col-span-8">
+          <div className="flex flex-col gap-2.5 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
+            {/* Inline Category Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:pb-0">
+              {categories.map((cat) => {
+                const active = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat)}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? 'bg-[#FF6B2B] text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {cat === 'Show All' ? 'All Items' : cat}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Inline Search Input */}
+            <div className="relative w-full shrink-0 sm:w-60">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search in products"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pr-4 pl-10 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#FF6B2B] focus:bg-white focus:outline-none"
+                placeholder="Search dish..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#FF6B2B] focus:bg-white focus:outline-none"
               />
-            </div>
-
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none"
-            >
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c === 'Show All' ? 'All Category' : c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Horizontal Category Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap">
-            {categories.map((cat) => {
-              const active = selectedCategory === cat;
-              return (
+              {searchQuery && (
                 <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    active
-                      ? 'bg-[#FF6B2B] text-white shadow-2xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-                  }`}
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  title="Clear search"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
                 >
-                  {cat}
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
 
-          {/* Crispy Product Cards */}
+          {/* Clean User-Friendly Product Cards */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {filteredMenu.map((item) => {
-              const stock = item.counterStock ?? 0;
+              const stock = getAvailableMenuStock(item, items, boms);
+              const isInactive = item.isActive === false;
               const outOfStock = stock <= 0;
+              const unavailable = isInactive || outOfStock;
+              const inCartQty = cart
+                .filter((c) => c.itemId === item.id)
+                .reduce((s, c) => s + c.qty, 0);
+              const portionChips = getPortionChips(item);
 
               return (
                 <div
                   key={item.id}
-                  onClick={() => !outOfStock && addToCart(item)}
-                  className={`group relative flex cursor-pointer flex-col justify-between rounded-none border border-[#E5E7EB] bg-white p-3.5 transition hover:border-[#FF6B2B] ${
-                    outOfStock ? 'cursor-not-allowed opacity-50' : ''
+                  onClick={() => !unavailable && addToCart(item)}
+                  className={`group relative flex flex-col justify-between rounded-xl border p-3.5 transition ${
+                    unavailable
+                      ? 'cursor-not-allowed border-slate-200 bg-slate-100/90 text-slate-400'
+                      : inCartQty > 0
+                        ? 'cursor-pointer border-[#FF6B2B] bg-orange-50/20 shadow-2xs'
+                        : 'cursor-pointer border-[#E5E7EB] bg-white hover:border-[#FF6B2B] hover:shadow-xs'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1">
                     <span
                       className={`flex h-3.5 w-3.5 items-center justify-center rounded-xs border ${
-                        item.isVeg ? 'border-emerald-600' : 'border-rose-600'
+                        unavailable
+                          ? 'border-slate-300'
+                          : item.isVeg
+                            ? 'border-emerald-600'
+                            : 'border-rose-600'
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          item.isVeg ? 'bg-emerald-600' : 'bg-rose-600'
+                          unavailable
+                            ? 'bg-slate-400'
+                            : item.isVeg
+                              ? 'bg-emerald-600'
+                              : 'bg-rose-600'
                         }`}
                       />
                     </span>
-                    <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
-                      {stock} left
-                    </span>
+                    {unavailable ? (
+                      <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                        {isInactive ? 'Unavailable' : 'Out of Stock'}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
+                        {stock} left
+                      </span>
+                    )}
                   </div>
 
-                  <div className="my-2 flex justify-center">
+                  <div className={`my-2 flex justify-center ${unavailable ? 'grayscale opacity-50' : ''}`}>
                     <DishArtwork
                       artworkKey={item.artworkKey}
                       imageUrl={item.imageUrl}
@@ -317,11 +379,37 @@ export const PosPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <p className="line-clamp-2 text-xs font-bold text-slate-900">{item.name}</p>
-                    <div className="mt-1.5 flex items-center justify-between">
+                    <p
+                      className={`line-clamp-2 text-xs font-extrabold ${
+                        unavailable ? 'text-slate-500' : 'text-slate-900'
+                      }`}
+                    >
+                      {item.name}
+                    </p>
+                    {portionChips.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {portionChips.map((chip) => (
+                          <span
+                            key={chip}
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                              unavailable
+                                ? 'bg-slate-200/70 text-slate-400'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {chip}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="mt-2 flex items-center justify-between">
                       <div>
-                        <span className="text-xs font-extrabold text-[#FF6B2B] tabular-nums">
-                          ₹{((item.sellingPrice ?? 0) + channelMeta.markupPerItem).toFixed(2)}
+                        <span
+                          className={`text-sm font-black tabular-nums ${
+                            unavailable ? 'text-slate-400' : 'text-[#FF6B2B]'
+                          }`}
+                        >
+                          ₹{((item.sellingPrice ?? 0) + channelMeta.markupPerItem).toFixed(0)}
                         </span>
                         {channelMeta.markupPerItem > 0 && (
                           <span className="ml-1 text-[10px] font-bold text-slate-400">
@@ -331,10 +419,12 @@ export const PosPage: React.FC = () => {
                       </div>
                       <button
                         type="button"
-                        disabled={outOfStock}
-                        className="flex h-6 w-6 items-center justify-center rounded-full bg-[#FF6B2B] text-white transition group-hover:scale-105 disabled:bg-slate-200"
+                        disabled={unavailable}
+                        className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-extrabold text-white transition group-hover:scale-105 disabled:bg-slate-300 disabled:text-slate-500 disabled:group-hover:scale-100 ${
+                          inCartQty > 0 ? 'bg-slate-900' : 'bg-[#FF6B2B]'
+                        }`}
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        {inCartQty > 0 ? inCartQty : <Plus className="h-3.5 w-3.5" />}
                       </button>
                     </div>
                   </div>
@@ -646,14 +736,14 @@ export const PosPage: React.FC = () => {
                 </button>
                 <button
                   disabled={cart.length === 0}
-                  onClick={() => handlePlaceOrder()}
+                  onClick={handleBillClick}
                   className="rounded-xl bg-[#FF6B2B] py-2 text-xs font-bold text-white transition hover:bg-[#E5581C] disabled:bg-slate-200 disabled:text-slate-400"
                 >
                   Bill &amp; Payment
                 </button>
                 <button
                   disabled={cart.length === 0}
-                  onClick={() => handlePlaceOrder()}
+                  onClick={handleBillClick}
                   className="flex items-center justify-center gap-1 rounded-xl bg-[#10B981] py-2 text-xs font-bold text-white transition hover:bg-[#059669] disabled:bg-slate-200 disabled:text-slate-400"
                 >
                   <Printer className="h-3.5 w-3.5" />
@@ -725,6 +815,131 @@ export const PosPage: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Cash Tender & Balance Return Modal */}
+      {showCashModal && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCashModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if ((Number(cashTendered) || 0) >= grandTotal) {
+                handlePlaceOrder('CASH');
+              }
+            }}
+            className="w-full max-w-sm rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                  <Banknote className="h-4 w-4" />
+                </span>
+                <div>
+                  <h4 className="text-sm font-extrabold text-slate-900">Cash Payment</h4>
+                  <p className="text-[11px] text-slate-500">Enter received amount &amp; check balance</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCashModal(false)}
+                className="rounded-lg border border-slate-200 p-1 text-slate-500 hover:bg-slate-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5">
+                <span className="text-xs font-bold text-slate-600">Bill Total</span>
+                <span className="text-base font-black text-slate-900 tabular-nums">
+                  ₹{grandTotal.toFixed(2)}
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700">Cash Received (₹)</label>
+                <input
+                  autoFocus
+                  type="text"
+                  inputMode="decimal"
+                  value={cashTendered}
+                  onChange={(e) => {
+                    if (/^\d*(\.\d{0,2})?$/.test(e.target.value)) {
+                      setCashTendered(e.target.value);
+                    }
+                  }}
+                  placeholder={`e.g. ${Math.ceil(grandTotal)}`}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-black text-slate-900 tabular-nums focus:border-[#FF6B2B] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCashTendered(grandTotal.toFixed(2))}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-[#FF6B2B] hover:bg-orange-50 hover:text-[#FF6B2B]"
+                >
+                  Exact ₹{grandTotal.toFixed(2)}
+                </button>
+                {[100, 200, 500, 1000, 2000]
+                  .filter((note) => note >= grandTotal)
+                  .slice(0, 3)
+                  .map((note) => (
+                    <button
+                      key={note}
+                      type="button"
+                      onClick={() => setCashTendered(String(note))}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-[#FF6B2B] hover:bg-orange-50 hover:text-[#FF6B2B]"
+                    >
+                      ₹{note}
+                    </button>
+                  ))}
+              </div>
+
+              {cashTendered !== '' &&
+                (() => {
+                  const received = Number(cashTendered) || 0;
+                  const diff = Math.round((received - grandTotal) * 100) / 100;
+                  return (
+                    <div
+                      className={`flex items-center justify-between rounded-xl px-3.5 py-3 text-xs font-extrabold ${
+                        diff >= 0
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-900 border border-amber-200'
+                      }`}
+                    >
+                      <span>{diff >= 0 ? 'Balance to Return :' : 'Still Short by :'}</span>
+                      <span className="text-base font-black tabular-nums">
+                        ₹{Math.abs(diff).toFixed(2)}
+                      </span>
+                    </div>
+                  );
+                })()}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowCashModal(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={(Number(cashTendered) || 0) < grandTotal}
+                className="rounded-xl bg-[#10B981] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#059669] disabled:bg-slate-200 disabled:text-slate-400"
+              >
+                Confirm &amp; Print Token
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

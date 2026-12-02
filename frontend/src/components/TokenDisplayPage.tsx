@@ -20,8 +20,6 @@ export const TokenDisplayPage: React.FC = () => {
 
   const readyTokens = orders.filter((o) => o.status === 'READY');
   const preparingTokens = orders.filter((o) => o.status === 'PREPARING');
-  const latestReady = readyTokens[0] ?? null;
-  const otherReady = readyTokens.slice(1);
 
   return (
     <div className="flex min-h-[calc(100vh-58px)] flex-col justify-between bg-[#0F172A] text-white">
@@ -68,7 +66,9 @@ export const TokenDisplayPage: React.FC = () => {
                       </span>
                       <div className="mt-1.5 flex items-center gap-1.5 text-[10px] font-bold text-slate-300">
                         <ChannelLogo channel={t.orderType} size="sm" />
-                        <span className="truncate">{style.label}</span>
+                        <span className="truncate">
+                          {t.customerName ? `${style.label} · ${t.customerName}` : style.label}
+                        </span>
                       </div>
                     </div>
                   );
@@ -106,55 +106,37 @@ export const TokenDisplayPage: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <>
-                {/* Featured Latest Ready Token */}
-                {latestReady && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl bg-emerald-600 px-4 py-3.5 text-white">
-                    <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-black tracking-wider uppercase">
-                        <span className="h-1.5 w-1.5 animate-ping rounded-full bg-white" />
-                        Ready Now
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {readyTokens.map((t) => {
+                  const style = getOrderTypeStyle(t.orderType);
+                  return (
+                    <div
+                      key={t.id}
+                      className="flex flex-col items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/75 px-3 py-4 text-center shadow-2xs"
+                    >
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black tracking-wider text-white uppercase">
+                        <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                        Ready
                       </span>
-                      <div className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-emerald-50">
-                        <ChannelLogo channel={latestReady.orderType} size="sm" />
+
+                      <span className="mt-2.5 text-3xl font-black tracking-tight text-emerald-950 tabular-nums sm:text-4xl">
+                        {t.tokenNo}
+                      </span>
+
+                      <div className="mt-2 flex max-w-full items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                        <ChannelLogo channel={t.orderType} size="sm" />
                         <span className="truncate">
-                          {latestReady.customerName
-                            ? `${getOrderTypeStyle(latestReady.orderType).label} · ${latestReady.customerName}`
-                            : getOrderTypeStyle(latestReady.orderType).label}
+                          {t.customerName ? `${style.label} · ${t.customerName}` : style.label}
                         </span>
                       </div>
-                    </div>
 
-                    <div className="shrink-0 text-right">
-                      <p className="text-4xl font-black tracking-tight tabular-nums sm:text-5xl">
-                        {latestReady.tokenNo}
-                      </p>
-                      <p className="text-[10px] font-extrabold tracking-widest text-emerald-100 uppercase">
+                      <span className="mt-2 text-[10px] font-extrabold tracking-wider text-emerald-700 uppercase">
                         Counter #1
-                      </p>
+                      </span>
                     </div>
-                  </div>
-                )}
-
-                {/* Other Ready Tokens Grid */}
-                {otherReady.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                    {otherReady.map((t) => (
-                      <div
-                        key={t.id}
-                        className="flex flex-col items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-3 text-center"
-                      >
-                        <span className="text-2xl font-black tracking-tight text-emerald-950 tabular-nums sm:text-3xl">
-                          {t.tokenNo}
-                        </span>
-                        <span className="mt-1 text-[10px] font-extrabold tracking-wider text-emerald-700 uppercase">
-                          Counter #1
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
+                  );
+                })}
+              </div>
             )}
           </div>
         </section>
