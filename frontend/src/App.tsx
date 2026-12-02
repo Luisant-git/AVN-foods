@@ -44,8 +44,10 @@ const ErpRouter: React.FC = () => {
         return <ProductionPage />;
       case 'dispatch':
         return <DispatchPage />;
+      case 'menu-master':
+        return <MastersBomPage mode="MENU" />;
       case 'masters-bom':
-        return <MastersBomPage />;
+        return <MastersBomPage mode="ITEMS" />;
       case 'procurement':
         return <ProcurementPage />;
       case 'inventory':

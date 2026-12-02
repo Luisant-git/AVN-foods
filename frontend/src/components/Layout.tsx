@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   // BarChart3,
+  BookOpen,
   ChefHat,
   ChevronDown,
   ClipboardList,
@@ -18,7 +19,7 @@ import {
   Receipt,
   // ShieldCheck,
   ShoppingBag,
-  Store,
+  // Store,
   Tablet,
   Truck,
   UtensilsCrossed,
@@ -44,6 +45,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     orders,
     items,
     batches,
+    apiError,
+    clearApiError,
   } = useErp();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -89,7 +92,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     {
       group: 'Store & Masters',
       items: [
-        { id: 'masters-bom', label: 'Items, UoM & BOM', icon: ShoppingBag },
+        { id: 'menu-master', label: 'Menu Master', icon: BookOpen },
+        { id: 'masters-bom', label: 'Item Master & BOM', icon: ShoppingBag },
         { id: 'procurement', label: 'Procurement & GRN', icon: Receipt },
         {
           id: 'inventory',
@@ -124,24 +128,24 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   // Fullscreen kiosk mode for Customer Token Display (Clean Light Theme)
   if (activeSection === 'token-display') {
     return (
-      <div className="min-h-screen bg-[#F8F9FB] text-[#111827]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8EAED] bg-white px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3 sm:gap-4">
+      <div className="min-h-screen bg-[#0F172A] text-[#111827]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8EAED] bg-white px-4 py-2 sm:px-6">
+          <div className="flex items-center gap-3">
             <img
               src="/logo.png"
               alt="Restaurant Food & Drinks"
-              className="h-11 w-auto object-contain sm:h-14"
+              className="h-9 w-auto object-contain sm:h-11"
             />
-            <div className="border-l border-[#E5E7EB] pl-3 sm:pl-4">
+            <div className="border-l border-[#E5E7EB] pl-3">
               <p className="text-xs font-extrabold tracking-tight text-[#111827] sm:text-sm">
                 Self-Service Order Pickup
               </p>
-              <p className="text-[11px] text-[#6B7280] sm:text-xs">Live Order Token Status Board</p>
+              <p className="text-[11px] text-[#6B7280]">Live Order Token Status Board</p>
             </div>
           </div>
           <button
             onClick={() => setActiveSection('kds')}
-            className="rounded-none border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-bold text-[#111827] transition hover:bg-slate-50 sm:px-4"
+            className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-bold text-[#111827] transition hover:bg-slate-50"
           >
             Exit Display Mode
           </button>
@@ -152,7 +156,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   }
 
   const renderVerticalNavGroups = () => (
-    <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-3">
+    <nav className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-2">
       {navGroups.map((group) => {
         const visibleItems = group.items.filter((item) =>
           roleDef.allowedSections.includes(item.id)
@@ -161,7 +165,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
         return (
           <div key={group.group}>
-            <p className="mb-1 px-2.5 text-[11px] font-medium text-[#9CA3AF]">{group.group}</p>
+            <p className="mb-0.5 px-2.5 text-[11px] font-medium text-[#9CA3AF]">{group.group}</p>
             <div className="space-y-0.5">
               {visibleItems.map((item) => {
                 const Icon = item.icon;
@@ -173,7 +177,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       setActiveSection(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`flex w-full items-center justify-between rounded-none px-2.5 py-2 text-left text-[13px] transition-colors ${
+                    className={`flex w-full items-center justify-between rounded-none px-2.5 py-1.5 text-left text-[13px] transition-colors ${
                       active
                         ? 'border border-[#E5E7EB] bg-[#F5F6F8] font-semibold text-[#111827]'
                         : 'border border-transparent font-medium text-[#4B5563] hover:bg-[#F9FAFB] hover:text-[#111827]'
@@ -334,19 +338,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         />
       )}
 
-      {/* Left Sidebar (Visible on Desktop when SIDEBAR mode is active; slide-in drawer on Mobile) */}
+      {/* Left Sidebar (Pinned full viewport height on Desktop so Logout always stays visible without scrolling) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-60 flex-col border-r border-[#E8EAED] bg-white transition-transform duration-200 ${
-          navLayout === 'SIDEBAR' ? 'lg:static lg:translate-x-0' : 'lg:hidden'
+        className={`fixed inset-y-0 left-0 z-50 flex h-screen w-60 shrink-0 flex-col border-r border-[#E8EAED] bg-white transition-transform duration-200 ${
+          navLayout === 'SIDEBAR' ? 'lg:sticky lg:top-0 lg:translate-x-0' : 'lg:hidden'
         } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         {/* Brand Header */}
-        <div className="flex items-center justify-between border-b border-[#F1F3F5] px-4 py-2">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#F1F3F5] px-4 py-1.5">
           <div className="flex flex-1 items-center justify-center">
             <img
               src="/logo.png"
               alt="Restaurant Food & Drinks"
-              className="h-24 w-40 object-contain"
+              className="h-20 w-40 object-contain"
             />
           </div>
           <button
@@ -358,7 +362,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
 
         {/* Clean Profile Row */}
-        <div className="px-4 pt-4 pb-2">
+        <div className="shrink-0 px-4 pt-3 pb-1.5">
           <div className="flex items-center gap-3">
             <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FF6B2B] text-xs font-extrabold text-white">
               {roleDef.personName
@@ -377,26 +381,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
         {renderVerticalNavGroups()}
 
-        {/* Bottom Store Info & Sign Out */}
-        <div className="space-y-2 border-t border-[#F1F3F5] px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-none border border-emerald-200 bg-emerald-50 text-emerald-700">
-              <Store className="h-3.5 w-3.5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-slate-800">Chennai Central Hub</p>
-              <p className="flex items-center gap-1.5 text-[11px] text-emerald-600">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Shift Open · Counter #1
-              </p>
-            </div>
-          </div>
+        {/* Always-Visible Bottom Sign Out */}
+        <div className="shrink-0 border-t border-[#E5E7EB] bg-white px-4 py-3">
           <button
             onClick={logout}
-            className="flex w-full items-center gap-2 border border-transparent px-2 py-1.5 text-xs font-semibold text-[#4B5563] transition hover:border-[#E5E7EB] hover:bg-[#F9FAFB] hover:text-[#111827]"
+            className="flex w-full items-center gap-2.5 border-2 border-[#111827] bg-white px-3 py-2 text-sm font-black text-[#111827] transition hover:bg-[#111827] hover:text-white"
           >
-            <LogOut className="h-3.5 w-3.5 text-[#6B7280]" />
-            Logout
+            <LogOut className="h-4 w-4 stroke-[2.5]" />
+            <span>Logout</span>
           </button>
         </div>
       </aside>
@@ -427,7 +419,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       className="h-10 w-auto object-contain"
                     />
                   </button>
-                  <div className="hidden items-center gap-2 border-l border-[#E5E7EB] pl-3 sm:flex">
+                  {/* <div className="hidden items-center gap-2 border-l border-[#E5E7EB] pl-3 sm:flex">
                     <div className="flex h-6 w-6 items-center justify-center border border-emerald-200 bg-emerald-50 text-emerald-700">
                       <Store className="h-3 w-3" />
                     </div>
@@ -438,7 +430,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         Shift Open · Counter #1
                       </p>
                     </div>
-                  </div>
+                  </div> */}
                 </div>
               ) : (
                 <span className="text-sm font-bold text-[#111827]">{currentSectionLabel}</span>
@@ -506,7 +498,21 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </header>
 
         {/* Main Workspace */}
-        <main className="flex-1 p-3 sm:p-5 lg:p-7">{children}</main>
+        <main className="flex-1 p-3 sm:p-5 lg:p-7">
+          {apiError && (
+            <div className="mb-4 flex items-center justify-between gap-3 border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800">
+              <span>{apiError}</span>
+              <button
+                type="button"
+                onClick={clearApiError}
+                className="border border-rose-300 bg-white px-2 py-0.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
     </div>
   );
