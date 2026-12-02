@@ -34,6 +34,7 @@ export const ProductionPage: React.FC = () => {
   const counterLowItems = items.filter(
     (i) =>
       i.type === 'FINISHED_MENU' &&
+      i.isActive !== false &&
       i.counterMinThreshold !== undefined &&
       (i.counterStock ?? 0) <= i.counterMinThreshold
   );

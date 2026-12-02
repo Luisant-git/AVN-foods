@@ -1,20 +1,64 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, Package, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Package, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
+import { ItemType, MasterItem } from '../types/erp';
 
 export const InventoryPage: React.FC = () => {
-  const { items, setActiveSection } = useErp();
+  const { items, updateMasterItem, setActiveSection } = useErp();
   const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | ItemType>('ALL');
   const [onlyLow, setOnlyLow] = useState(false);
 
+  // Manual Stock Adjustment Modal state
+  const [adjustTarget, setAdjustTarget] = useState<MasterItem | null>(null);
+  const [adjustMode, setAdjustMode] = useState<'ADD' | 'DEDUCT' | 'SET'>('ADD');
+  const [adjustQty, setAdjustQty] = useState<number>(10);
+  const [adjustCounterQty, setAdjustCounterQty] = useState<number>(0);
+
   const stockItems = items.filter((i) => {
+    if (typeFilter !== 'ALL' && i.type !== typeFilter) return false;
     if (onlyLow && i.storeStock > i.reorderLevel) return false;
-    if (search.trim() && !i.name.toLowerCase().includes(search.toLowerCase())) return false;
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      if (
+        !i.name.toLowerCase().includes(q) &&
+        !i.sku.toLowerCase().includes(q) &&
+        !i.category.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
     return true;
   });
 
   const totalInventoryValue = items.reduce((s, i) => s + i.storeStock * i.unitCost, 0);
   const belowReorder = items.filter((i) => i.storeStock <= i.reorderLevel).length;
+
+  const openAdjustModal = (item: MasterItem) => {
+    setAdjustTarget(item);
+    setAdjustMode('ADD');
+    setAdjustQty(10);
+    setAdjustCounterQty(item.counterStock ?? 0);
+  };
+
+  const handleSaveAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustTarget) return;
+
+    const delta = Math.max(0, adjustQty);
+    const nextStore =
+      adjustMode === 'ADD'
+        ? Math.round((adjustTarget.storeStock + delta) * 100) / 100
+        : adjustMode === 'DEDUCT'
+          ? Math.max(0, Math.round((adjustTarget.storeStock - delta) * 100) / 100)
+          : Math.max(0, delta);
+
+    await updateMasterItem(adjustTarget.id, {
+      storeStock: nextStore,
+      ...(adjustTarget.type === 'FINISHED_MENU' ? { counterStock: Math.max(0, adjustCounterQty) } : {}),
+    });
+    setAdjustTarget(null);
+  };
 
   return (
     <div className="space-y-6">
@@ -44,40 +88,77 @@ export const InventoryPage: React.FC = () => {
       </div>
 
       <div className="rounded-none border border-[#E5E7EB] bg-white p-5">
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search stock ledger..."
-              className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-xs focus:border-[#FF5A1F] focus:outline-none"
-            />
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'ALL', label: 'All Stock' },
+                { id: 'RAW_MATERIAL', label: 'Raw Materials' },
+                { id: 'SEMI_FINISHED', label: 'Semi-Finished' },
+                { id: 'FINISHED_MENU', label: 'Finished Menu' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setTypeFilter(f.id)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                  typeFilter === f.id
+                    ? 'bg-slate-900 text-white'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
 
-          <button
-            onClick={() => setOnlyLow((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold ${
-              onlyLow
-                ? 'border-amber-300 bg-amber-50 text-amber-800'
-                : 'border-slate-200 bg-white text-slate-600'
-            }`}
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            Reorder Alerts Only
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 sm:w-64 sm:flex-none">
+              <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search stock ledger..."
+                className="w-full rounded-xl border border-slate-200 py-2 pr-8 pl-9 text-xs focus:border-[#FF5A1F] focus:outline-none"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              onClick={() => setOnlyLow((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                onlyLow
+                  ? 'border-amber-300 bg-amber-50 text-amber-800'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Reorder Alerts Only
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full min-w-[760px] text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 <th className="pb-3">Item</th>
                 <th className="pb-3">Category</th>
-                <th className="pb-3 text-right">On-Hand Stock</th>
+                <th className="pb-3 text-right">Store Stock</th>
+                <th className="pb-3 text-right">Counter Stock</th>
                 <th className="pb-3 text-right">Min Reorder</th>
                 <th className="pb-3 text-right">Stock Valuation</th>
                 <th className="pb-3 text-right">Status</th>
+                <th className="pb-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -87,16 +168,23 @@ export const InventoryPage: React.FC = () => {
                   <tr key={item.id} className="hover:bg-slate-50/70">
                     <td className="py-3">
                       <div className="flex items-center gap-2.5">
-                        <Package className="h-4 w-4 text-slate-400" />
+                        <Package className="h-4 w-4 shrink-0 text-slate-400" />
                         <div>
                           <p className="font-bold text-slate-900">{item.name}</p>
-                          <p className="text-[11px] text-slate-400">{item.sku}</p>
+                          <p className="text-[11px] text-slate-400">
+                            {item.sku} · {item.type.replace('_', ' ')}
+                          </p>
                         </div>
                       </div>
                     </td>
                     <td className="py-3 text-slate-600">{item.category}</td>
                     <td className="py-3 text-right font-extrabold text-slate-900 tabular-nums">
                       {item.storeStock} {item.uom.issueUnit}
+                    </td>
+                    <td className="py-3 text-right font-semibold text-slate-600 tabular-nums">
+                      {item.type === 'FINISHED_MENU' && item.counterStock !== undefined
+                        ? `${item.counterStock} ${item.uom.sellUnit ?? item.uom.issueUnit}`
+                        : '—'}
                     </td>
                     <td className="py-3 text-right text-slate-500 tabular-nums">
                       {item.reorderLevel} {item.uom.issueUnit}
@@ -117,13 +205,141 @@ export const InventoryPage: React.FC = () => {
                         </span>
                       )}
                     </td>
+                    <td className="py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openAdjustModal(item)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          <SlidersHorizontal className="h-3 w-3" />
+                          Adjust
+                        </button>
+                        {isLow && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveSection('procurement')}
+                            className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                          >
+                            Restock
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
+              {stockItems.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-xs text-slate-400">
+                    No stock items match your filter.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* Adjust Stock Modal */}
+      {adjustTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSaveAdjustment}
+            className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">Adjust Stock</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {adjustTarget.name} · Current Store: {adjustTarget.storeStock}{' '}
+                  {adjustTarget.uom.issueUnit}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdjustTarget(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+                {(
+                  [
+                    { id: 'ADD', label: '+ Stock In' },
+                    { id: 'DEDUCT', label: '- Wastage' },
+                    { id: 'SET', label: '= Set Exact' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setAdjustMode(m.id);
+                      if (m.id === 'SET') setAdjustQty(adjustTarget.storeStock);
+                    }}
+                    className={`rounded-lg py-1.5 font-bold transition ${
+                      adjustMode === m.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700">
+                  {adjustMode === 'SET'
+                    ? `New Store Stock (${adjustTarget.uom.issueUnit})`
+                    : `Quantity to ${adjustMode === 'ADD' ? 'Add' : 'Deduct'} (${adjustTarget.uom.issueUnit})`}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={adjustQty}
+                  onChange={(e) => setAdjustQty(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                />
+              </div>
+
+              {adjustTarget.type === 'FINISHED_MENU' && (
+                <div>
+                  <label className="font-bold text-slate-700">
+                    Counter Ready Stock ({adjustTarget.uom.sellUnit ?? adjustTarget.uom.issueUnit})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={adjustCounterQty}
+                    onChange={(e) => setAdjustCounterQty(Number(e.target.value))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAdjustTarget(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#FF5A1F] px-4 py-2 text-xs font-bold text-white"
+              >
+                Save Stock Update
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

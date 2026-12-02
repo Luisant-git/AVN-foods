@@ -6,7 +6,7 @@ import { DishArtwork } from './DishArtwork';
 export const DispatchPage: React.FC = () => {
   const { batches, items, dispatchBatchToCounter } = useErp();
 
-  const finishedItems = items.filter((i) => i.type === 'FINISHED_MENU');
+  const finishedItems = items.filter((i) => i.type === 'FINISHED_MENU' && i.isActive !== false);
 
   return (
     <div className="space-y-6">
