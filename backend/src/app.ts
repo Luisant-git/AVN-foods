@@ -5,6 +5,8 @@ import { env } from './config/env.js';
 import { optionalAuth } from './middleware/auth.js';
 import { authRouter } from './routes/auth.routes.js';
 import { bootstrapRouter } from './routes/bootstrap.routes.js';
+import { expensesRouter } from './routes/expenses.routes.js';
+import { mastersRouter } from './routes/masters.routes.js';
 import { menuRouter } from './routes/menu.routes.js';
 import { ordersRouter } from './routes/orders.routes.js';
 import { procurementRouter } from './routes/procurement.routes.js';
@@ -42,6 +44,8 @@ export function createApp() {
   app.use('/api/orders', ordersRouter);
   app.use('/api/production', productionRouter);
   app.use('/api/procurement', procurementRouter);
+  app.use('/api/expenses', expensesRouter);
+  app.use('/api/masters', mastersRouter);
   app.use('/api/uploads', uploadsRouter);
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

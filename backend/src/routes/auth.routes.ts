@@ -9,7 +9,14 @@ export const authRouter = Router();
 const staffLoginSchema = z.object({
   email: z.string().email().optional(),
   role: z
-    .enum(['SUPER_ADMIN', 'STOREKEEPER', 'PRODUCTION_SUPERVISOR', 'ACCOUNTS_ADMIN', 'POS_CASHIER'])
+    .enum([
+      'SUPER_ADMIN',
+      'STOREKEEPER',
+      'PRODUCTION_SUPERVISOR',
+      'ACCOUNTS_ADMIN',
+      'POS_CASHIER',
+      'CUSTOMER_TABLET',
+    ])
     .optional(),
   password: z.string().optional(),
 });
@@ -36,10 +43,10 @@ authRouter.post('/login', async (req, res) => {
   }
 
   const { email, role, password } = parsed.data;
-  const user = role
-    ? await prisma.staffUser.findUnique({ where: { role } })
-    : email
-      ? await prisma.staffUser.findUnique({ where: { email: email.toLowerCase() } })
+  const user = email
+    ? await prisma.staffUser.findUnique({ where: { email: email.toLowerCase() } })
+    : role
+      ? await prisma.staffUser.findUnique({ where: { role } })
       : null;
 
   if (!user) {

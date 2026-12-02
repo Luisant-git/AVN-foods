@@ -13,6 +13,7 @@ enum UserRole {
   PRODUCTION_SUPERVISOR
   ACCOUNTS_ADMIN
   POS_CASHIER
+  CUSTOMER_TABLET
 }
 
 enum ItemType {
@@ -111,6 +112,7 @@ model MasterItem {
   portionSummary        String?
   type                  ItemType
   category              String
+  prepMode              String?
   counterStall          String?
   isBestseller          Boolean   @default(false)
   isVeg                 Boolean   @default(true)
@@ -272,5 +274,63 @@ model PurchaseLineItem {
   rate       Float
   gstPct     Float
   total      Float
+}
+
+enum ExpensePaymentMode {
+  CASH
+  UPI
+  BANK
+}
+
+enum ExpenseApprovalStatus {
+  APPROVED
+  PENDING
+}
+
+model ExpenseVoucher {
+  id              String                @id
+  voucherNo       String                @unique
+  date            String
+  category        String
+  description     String
+  amount          Float
+  paymentMode     ExpensePaymentMode    @default(CASH)
+  paidBy          String
+  hasReceiptImage Boolean               @default(false)
+  approvalStatus  ExpenseApprovalStatus @default(PENDING)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+}
+
+model MasterCategory {
+  id          String   @id
+  name        String
+  scope       String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model MasterUnit {
+  id               String   @id
+  name             String
+  baseUnit         String
+  conversionFactor Float    @default(1)
+  scope            String   @default("ALL")
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model MasterGstSlab {
+  id         String   @id
+  label      String
+  ratePct    Float    @unique
+  hsnSacCode String?
+  appliesTo  String   @default("ALL")
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }
 

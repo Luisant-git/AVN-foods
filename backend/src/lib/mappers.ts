@@ -19,6 +19,7 @@ export function mapMasterItem(item: MasterItem) {
     portionSummary: item.portionSummary ?? undefined,
     type: item.type,
     category: item.category,
+    prepMode: (item.prepMode as 'LIVE_COUNTER' | 'CK_DISPATCHED' | null) ?? undefined,
     counterStall: item.counterStall ?? undefined,
     isBestseller: item.isBestseller,
     isVeg: item.isVeg,
