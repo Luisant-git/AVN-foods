@@ -1,7 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ErpProvider, useErp } from './context/ErpContext';
 import { Layout } from './components/Layout';
 import { LoginPage } from './components/LoginPage';
+import {
+  LEGAL_POLICY_EVENT,
+  LegalPolicyStandalonePage,
+  navigateToLegalPolicy,
+  PolicyKey,
+  resolveLegalPolicyFromPath,
+} from './components/LegalPoliciesSection';
+import { navigateToPortal } from './lib/portals';
 import { OverviewPage } from './components/OverviewPage';
 import { CustomerTabletPage } from './components/CustomerTabletPage';
 import { PosPage } from './components/PosPage';
@@ -22,6 +30,34 @@ import { ReportsPage } from './components/ReportsPage';
 
 const ErpRouter: React.FC = () => {
   const { isAuthenticated, activeSection, activePortal, effectiveAllowedSections } = useErp();
+  const [legalPolicy, setLegalPolicy] = useState<PolicyKey | null>(() =>
+    resolveLegalPolicyFromPath(window.location.pathname)
+  );
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setLegalPolicy(resolveLegalPolicyFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener(LEGAL_POLICY_EVENT, syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener(LEGAL_POLICY_EVENT, syncRoute);
+    };
+  }, []);
+
+  if (legalPolicy) {
+    return (
+      <LegalPolicyStandalonePage
+        policyKey={legalPolicy}
+        onSelectPolicy={(key) => navigateToLegalPolicy(key)}
+        onBackHome={() => {
+          navigateToLegalPolicy(null);
+          navigateToPortal('tablet');
+        }}
+      />
+    );
+  }
 
   if (!isAuthenticated) {
     return <LoginPage />;
