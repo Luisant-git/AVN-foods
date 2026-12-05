@@ -52,7 +52,7 @@ export const PosPage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState('Show All');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<PosOrderItem[]>([]);
-  const [orderType, setOrderType] = useState<OrderChannel>('DINE_IN');
+  const [orderType, setOrderType] = useState<OrderChannel>('TAKEAWAY');
   const [paymentMode, setPaymentMode] = useState<'UPI' | 'CASH'>('UPI');
   const [cashTendered, setCashTendered] = useState<string>('');
   const [showCashModal, setShowCashModal] = useState(false);
@@ -63,7 +63,6 @@ export const PosPage: React.FC = () => {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
   const channelMeta = getChannelMeta(orderType);
-  const isTakeawayOrder = orderType === 'TAKEAWAY' || channelMeta.markupPerItem > 0;
 
   const handleChannelChange = (nextChannel: OrderChannel) => {
     const nextMeta = getChannelMeta(nextChannel);
@@ -461,38 +460,30 @@ export const PosPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Order Type (5 Channels: Dine-In, Takeaway, Swiggy, Zomato, Zaroz) */}
+              {/* Order Type (Takeaway & Online Delivery ONLY) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Order Type
+                    Takeaway &amp; Delivery Channel
                   </p>
                   <span className="text-[10px] font-bold text-slate-400">
                     {cart.length} {cart.length === 1 ? 'dish' : 'dishes'} · {totalQty} qty
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {ORDER_CHANNELS.slice(0, 2).map((ch) => {
-                    const active = ch.id === 'TAKEAWAY' ? isTakeawayOrder : orderType === 'DINE_IN';
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => handleChannelChange(ch.id)}
-                        className={`flex items-center justify-center gap-1.5 border px-2.5 py-1.5 text-xs font-bold transition ${
-                          active
-                            ? 'border-[#111827] bg-[#111827] text-white'
-                            : 'border-[#E5E7EB] bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        <ChannelLogo channel={ch.id} size="sm" />
-                        <span>{ch.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleChannelChange('TAKEAWAY')}
+                  className={`flex w-full items-center justify-center gap-1.5 border px-2.5 py-2 text-xs font-bold transition ${
+                    orderType === 'TAKEAWAY'
+                      ? 'border-[#111827] bg-[#111827] text-white'
+                      : 'border-[#E5E7EB] bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <ChannelLogo channel="TAKEAWAY" size="sm" />
+                  <span>Counter Takeaway Parcel</span>
+                </button>
                 <div className="grid grid-cols-3 gap-1.5">
-                  {ORDER_CHANNELS.slice(2).map((ch) => {
+                  {ORDER_CHANNELS.slice(1).map((ch) => {
                     const active = orderType === ch.id;
                     return (
                       <button
@@ -516,17 +507,13 @@ export const PosPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Table selector commented out — common self-service order flow */}
-
               <div className="mt-2.5 flex items-center justify-between gap-2 pt-1">
                 <div className="flex min-w-0 items-center gap-2">
                   <ChannelLogo channel={orderType} size="md" />
                   <span className="truncate text-sm font-extrabold text-slate-900">
-                    {orderType === 'DINE_IN'
-                      ? 'Dine-In Order'
-                      : orderType === 'TAKEAWAY'
-                      ? 'Takeaway Order'
-                      : `${channelMeta.label} · Takeaway (+₹${channelMeta.markupPerItem}/item)`}
+                    {orderType === 'TAKEAWAY'
+                      ? 'Takeaway Parcel'
+                      : `${channelMeta.label} · Online Delivery (+₹${channelMeta.markupPerItem}/item)`}
                   </span>
                 </div>
                 {cart.length > 0 && (

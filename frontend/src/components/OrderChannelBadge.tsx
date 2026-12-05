@@ -12,14 +12,6 @@ export interface ChannelMeta {
 
 export const ORDER_CHANNELS: ChannelMeta[] = [
   {
-    id: 'DINE_IN',
-    label: 'Dine-In',
-    markupPerItem: 0,
-    accentBg: 'bg-slate-900',
-    accentText: 'text-slate-800',
-    borderColor: 'border-slate-900',
-  },
-  {
     id: 'TAKEAWAY',
     label: 'Takeaway',
     markupPerItem: 0,
@@ -65,47 +57,39 @@ export function getOrderTypeStyle(orderType: OrderChannel): {
   ticketStroke: string;
 } {
   switch (orderType) {
-    case 'TAKEAWAY':
-      return {
-        label: 'Takeaway',
-        badgeClass: 'border-[#9A3412] bg-[#9A3412] text-white',
-        headerBandClass: 'border-[#9A3412] bg-[#9A3412] text-white',
-        ticketStroke: '#9A3412',
-      };
     case 'SWIGGY':
       return {
-        label: 'Swiggy · Takeaway',
+        label: 'Swiggy · Delivery',
         badgeClass: 'border-[#C2410C] bg-[#C2410C] text-white',
         headerBandClass: 'border-[#C2410C] bg-[#C2410C] text-white',
         ticketStroke: '#C2410C',
       };
     case 'ZOMATO':
       return {
-        label: 'Zomato · Takeaway',
+        label: 'Zomato · Delivery',
         badgeClass: 'border-[#9F1239] bg-[#9F1239] text-white',
         headerBandClass: 'border-[#9F1239] bg-[#9F1239] text-white',
         ticketStroke: '#9F1239',
       };
     case 'ZAROZ':
       return {
-        label: 'Zaroz · Takeaway',
+        label: 'Zaroz · Delivery',
         badgeClass: 'border-[#075985] bg-[#075985] text-white',
         headerBandClass: 'border-[#075985] bg-[#075985] text-white',
         ticketStroke: '#075985',
       };
-    case 'DINE_IN':
-    case 'SELF_SERVICE':
+    case 'TAKEAWAY':
     default:
       return {
-        label: 'Dine-In',
-        badgeClass: 'border-[#1E3A8A] bg-[#1E3A8A] text-white',
-        headerBandClass: 'border-[#1E3A8A] bg-[#1E3A8A] text-white',
-        ticketStroke: '#1E3A8A',
+        label: 'Takeaway Parcel',
+        badgeClass: 'border-[#9A3412] bg-[#9A3412] text-white',
+        headerBandClass: 'border-[#9A3412] bg-[#9A3412] text-white',
+        ticketStroke: '#9A3412',
       };
   }
 }
 
-/** Crisp brand & order-type icon badges (Dine-In Plate, Takeaway Food Bag, Delivery Partners). */
+/** Crisp brand & order-type icon badges (Takeaway Food Bag & Online Delivery Partners). */
 export const ChannelLogo: React.FC<{
   channel: OrderChannel;
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -118,16 +102,6 @@ export const ChannelLogo: React.FC<{
         : size === 'xl'
           ? 'h-12 w-12'
           : 'h-6 w-6';
-
-  if (channel === 'DINE_IN' || channel === 'SELF_SERVICE') {
-    return (
-      <img
-        src="/icons/dine-in.png"
-        alt=""
-        className={`${dim} shrink-0 rounded-md object-cover shadow-2xs`}
-      />
-    );
-  }
 
   if (channel === 'TAKEAWAY') {
     return (

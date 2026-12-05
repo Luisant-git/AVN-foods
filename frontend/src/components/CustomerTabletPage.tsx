@@ -5,7 +5,6 @@ import {
   Clock,
   Coffee,
   CreditCard,
-  Flame,
   History,
   KeyRound,
   LogOut,
@@ -55,15 +54,14 @@ export const CustomerTabletPage: React.FC = () => {
       : (effectiveAllowedSections.find((s) => s !== 'tablet-order') ?? null);
 
   const menuItems = useMemo(
-    () => items.filter((i) => i.type === 'FINISHED_MENU'),
+    () => items.filter((i) => i.type === 'FINISHED_MENU' && i.isVeg !== false),
     [items]
   );
 
   const categories = [
     { id: 'Popular', label: 'Popular', icon: Star },
-    { id: 'Tiffin', label: 'Tiffin', icon: Utensils },
-    { id: 'Meals', label: 'Meals', icon: UtensilsCrossed },
-    { id: 'Combos', label: 'Combos', icon: Flame },
+    { id: 'Individual Foods', label: 'Individual', icon: Utensils },
+    { id: 'Combos', label: 'Combos', icon: UtensilsCrossed },
     { id: 'Beverages', label: 'Drinks', icon: Coffee },
     { id: 'Extras', label: 'Extras', icon: PlusCircle },
   ];
@@ -81,10 +79,8 @@ export const CustomerTabletPage: React.FC = () => {
 
   const [selectedCategory, setSelectedCategory] = useState('Popular');
   const [searchQuery, setSearchQuery] = useState('');
-  const [vegOnly, setVegOnly] = useState(false);
   const [cart, setCart] = useState<PosOrderItem[]>([]);
   const [rightTab, setRightTab] = useState<'CART' | 'ORDERS'>('CART');
-  const [orderMode, setOrderMode] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
   const [paymentMode, setPaymentMode] = useState<'UPI' | 'CARD'>('UPI');
   const [showUpiPayModal, setShowUpiPayModal] = useState(false);
   const [showOtpModal, setShowOtpModal] = useState(false);
@@ -100,24 +96,22 @@ export const CustomerTabletPage: React.FC = () => {
   const filteredMenu = useMemo(() => {
     if (selectedCategory === 'Extras') return [];
     return menuItems.filter((item) => {
-      if (vegOnly && !item.isVeg) return false;
       if (searchQuery.trim()) {
         return item.name.toLowerCase().includes(searchQuery.toLowerCase());
       }
       if (selectedCategory === 'Popular') return Boolean(item.isBestseller);
       return item.category === selectedCategory;
     });
-  }, [menuItems, selectedCategory, searchQuery, vegOnly]);
+  }, [menuItems, selectedCategory, searchQuery]);
 
   const filteredExtras = useMemo(() => {
     return QUICK_EXTRAS.filter((ex) => {
-      if (vegOnly && !ex.isVeg) return false;
       if (searchQuery.trim()) {
         return ex.name.toLowerCase().includes(searchQuery.toLowerCase());
       }
       return true;
     });
-  }, [vegOnly, searchQuery]);
+  }, [searchQuery]);
 
   const addExtraToCart = (extra: (typeof QUICK_EXTRAS)[number]) => {
     setCart((prev) => {
@@ -233,7 +227,6 @@ export const CustomerTabletPage: React.FC = () => {
 
   const handleReorder = (ord: PosOrder) => {
     setCart(ord.items.map((line) => ({ ...line })));
-    setOrderMode(ord.orderType === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN');
     setRightTab('CART');
   };
 
@@ -347,7 +340,7 @@ export const CustomerTabletPage: React.FC = () => {
     if (cart.length === 0) return;
     const customer = customerOverride !== undefined ? customerOverride : verifiedCustomer;
     placePosOrder({
-      orderType: orderMode,
+      orderType: 'TAKEAWAY',
       paymentMode,
       customerName: customer?.name,
       customerPhone: customer?.phone,
@@ -507,7 +500,7 @@ export const CustomerTabletPage: React.FC = () => {
                 {selectedCategory === 'Extras' ? 'Extra Items & Sides' : selectedCategory}
               </h1>
               <p className="text-xs text-slate-500">
-                Self-Service Ordering · Pay via GPay, PhonePe, Paytm or Card
+                100% Pure Veg · Self-Service Takeaway Ordering · Pay via UPI or Card
               </p>
             </div>
 
@@ -517,24 +510,17 @@ export const CustomerTabletPage: React.FC = () => {
                 <input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search food..."
+                  placeholder="Search pure veg food..."
                   className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 text-xs font-medium text-slate-800 focus:border-[#FF6B2B] focus:outline-none sm:w-56"
                 />
               </div>
 
-              <button
-                onClick={() => setVegOnly((v) => !v)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                  vegOnly
-                    ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                }`}
-              >
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
                 <span className="flex h-3.5 w-3.5 items-center justify-center rounded-xs border border-emerald-600">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                 </span>
-                Veg Only
-              </button>
+                100% Pure Veg
+              </span>
             </div>
           </div>
 
@@ -633,15 +619,18 @@ export const CustomerTabletPage: React.FC = () => {
                             }`}
                           />
                         </span>
-                        {unavailable ? (
+                        {unavailable && (
                           <span className="rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                             {isInactive ? 'Currently Unavailable' : 'Out of Stock'}
                           </span>
-                        ) : (
+                        )}
+                        {/* Prep time mins hidden on dish cards
+                        {!unavailable && (
                           <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
                             ~{item.prepTimeMins ?? 3} min
                           </span>
                         )}
+                        */}
                       </div>
 
                       <div className={`my-2 flex items-center justify-center ${unavailable ? 'grayscale opacity-50' : ''}`}>
@@ -735,30 +724,10 @@ export const CustomerTabletPage: React.FC = () => {
 
           {rightTab === 'CART' ? (
             <>
-              {/* Common Order Type: Dine-In or Takeaway */}
-              <div className="mt-3.5 grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => setOrderMode('DINE_IN')}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition ${
-                    orderMode === 'DINE_IN'
-                      ? 'border-[#111827] bg-[#111827] text-white'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <ChannelLogo channel="DINE_IN" size="sm" />
-                  Dine-In
-                </button>
-                <button
-                  onClick={() => setOrderMode('TAKEAWAY')}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition ${
-                    orderMode === 'TAKEAWAY'
-                      ? 'border-[#111827] bg-[#111827] text-white'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <ChannelLogo channel="TAKEAWAY" size="sm" />
-                  Takeaway Parcel
-                </button>
+              {/* Takeaway Order Type Badge */}
+              <div className="mt-3.5 flex items-center justify-center gap-1.5 rounded-xl border border-[#111827] bg-[#111827] py-2 text-xs font-bold text-white">
+                <ChannelLogo channel="TAKEAWAY" size="sm" />
+                Takeaway Parcel
               </div>
 
               {/* Tray Items */}
@@ -852,12 +821,16 @@ export const CustomerTabletPage: React.FC = () => {
                     onClick={() => setPaymentMode('UPI')}
                     className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-xs font-bold transition ${
                       paymentMode === 'UPI'
-                        ? 'border-[#FF6B2B] bg-orange-50/60 text-slate-900 ring-1 ring-[#FF6B2B]/30'
+                        ? 'border-slate-900 bg-slate-900 text-white'
                         : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
                     <span className="flex items-center gap-1.5 font-extrabold">
-                      <QrCode className="h-3.5 w-3.5 text-[#FF6B2B]" />
+                      <QrCode
+                        className={`h-3.5 w-3.5 ${
+                          paymentMode === 'UPI' ? 'text-[#FF6B2B]' : 'text-slate-500'
+                        }`}
+                      />
                       UPI QR Pay
                     </span>
                     <UpiAppCircleBadges size="sm" showLabels={false} />
@@ -984,7 +957,7 @@ export const CustomerTabletPage: React.FC = () => {
 
                           <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
                             <span>
-                              {ord.orderType === 'TAKEAWAY' ? 'Takeaway Parcel' : 'Dine-In'} ·{' '}
+                              {ord.orderType === 'TAKEAWAY' ? 'Takeaway Parcel' : 'Online Delivery'} ·{' '}
                               {ord.paymentMode}
                             </span>
                             <span className="font-extrabold text-slate-900 tabular-nums">

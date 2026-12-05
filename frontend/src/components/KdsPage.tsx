@@ -67,13 +67,21 @@ export const KdsPage: React.FC = () => {
               Ready for Pickup: <span className="tabular-nums">{ready.length}</span>
             </span>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-[#1E3A8A] py-0.5 pr-2.5 pl-1 text-[11px] font-bold text-white">
-            <ChannelLogo channel="DINE_IN" size="sm" />
-            <span>Dine-In</span>
-          </span>
           <span className="inline-flex items-center gap-1.5 rounded-md bg-[#9A3412] py-0.5 pr-2.5 pl-1 text-[11px] font-bold text-white">
             <ChannelLogo channel="TAKEAWAY" size="sm" />
             <span>Takeaway</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-[#C2410C] py-0.5 pr-2.5 pl-1 text-[11px] font-bold text-white">
+            <ChannelLogo channel="SWIGGY" size="sm" />
+            <span>Swiggy</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-[#9F1239] py-0.5 pr-2.5 pl-1 text-[11px] font-bold text-white">
+            <ChannelLogo channel="ZOMATO" size="sm" />
+            <span>Zomato</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-[#075985] py-0.5 pr-2.5 pl-1 text-[11px] font-bold text-white">
+            <ChannelLogo channel="ZAROZ" size="sm" />
+            <span>Zaroz</span>
           </span>
         </div>
 
