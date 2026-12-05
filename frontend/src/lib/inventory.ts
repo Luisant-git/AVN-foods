@@ -60,7 +60,7 @@ export function applyOrderStockDeductions(
     }
   }
 
-  return items.map((item) => {
+  const updated = items.map((item) => {
     const soldQty = menuDeductions.get(item.id) ?? 0;
     const baseUsed = baseOutletDeductions.get(item.id) ?? 0;
     const rawUsed = rawStoreDeductions.get(item.id) ?? 0;
@@ -80,11 +80,23 @@ export function applyOrderStockDeductions(
       ? Math.max(0, Math.round((item.storeStock - rawUsed) * 100) / 100)
       : item.storeStock;
 
+    const nextIsActive =
+      item.type === 'SEMI_FINISHED' && (nextCounter ?? nextStore) <= 0 ? false : item.isActive;
+
     return {
       ...item,
       counterStock: nextCounter,
       storeStock: nextStore,
+      isActive: nextIsActive,
     };
+  });
+
+  // Automatically set FINISHED_MENU items to Inactive if their own stock or BOM Kitchen Prep stock hits 0
+  return updated.map((item) => {
+    if (item.type !== 'FINISHED_MENU' || item.isActive === false) return item;
+    return getAvailableMenuStock(item, updated, boms) <= 0
+      ? { ...item, isActive: false }
+      : item;
   });
 }
 

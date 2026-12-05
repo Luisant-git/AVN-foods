@@ -164,6 +164,10 @@ export function voidOrderApi(orderId: string, managerPin: string, reason: string
   });
 }
 
+export function fetchCustomersApi() {
+  return request<Array<{ id: string; name: string; phone: string }>>('/orders/customers');
+}
+
 export function createMasterItemApi(item: MasterItem) {
   return request<MasterItem>('/items', {
     method: 'POST',

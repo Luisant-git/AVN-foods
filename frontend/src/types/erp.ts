@@ -205,7 +205,7 @@ export interface PosOrderItem {
 }
 
 export type OrderStatus = 'PREPARING' | 'READY' | 'COLLECTED' | 'VOIDED';
-export type OrderChannel = 'SELF_SERVICE' | 'TAKEAWAY' | 'DINE_IN' | 'SWIGGY' | 'ZOMATO' | 'ZAROZ';
+export type OrderChannel = 'TAKEAWAY' | 'SWIGGY' | 'ZOMATO' | 'ZAROZ';
 
 export interface PosOrder {
   id: string;
