@@ -26,6 +26,50 @@ const SKU_IMAGE_MAP: Record<string, string> = {
   'SEMI-LIME-09': '/dishes/cooler.jpg',
 };
 
+/** Returns the matching local dish/ingredient image URL for a food title, or null if none matches. */
+export function findTitleMatchedArtworkSrc(title: string): string | null {
+  const label = title.trim().toLowerCase();
+  if (!label) return null;
+  if (label.includes('decoction') || label.includes('coffee') || label.includes('tea') || label.includes('chai')) {
+    return '/dishes/coffee.jpg';
+  }
+  if (label.includes('cooler') || label.includes('lemon') || label.includes('juice') || label.includes('buttermilk')) {
+    return '/dishes/cooler.jpg';
+  }
+  if (label.includes('biryani')) return '/dishes/biryani.jpg';
+  if (label.includes('pulao') || label.includes('paneer')) return '/dishes/paneer.jpg';
+  if (label.includes('pongal')) return '/dishes/pongal.jpg';
+  if (label.includes('idli') || label.includes('idly') || label.includes('tiffin')) return '/dishes/idli.jpg';
+  if (label.includes('thali') || label.includes('meal')) return '/dishes/thali.jpg';
+  if (label.includes('sambar') || label.includes('kurma') || label.includes('gravy') || label.includes('gravies')) {
+    return '/dishes/extra-sambar.jpg';
+  }
+  if (label.includes('raita') || label.includes('chutney') || label.includes('sauce')) {
+    return '/dishes/extra-chutney.jpg';
+  }
+  if (label.includes('batter')) return '/dishes/semi-batter.jpg';
+  if (label.includes('vada')) return '/dishes/extra-vada.jpg';
+  if (label.includes('dosa')) return '/dishes/extra-dosa.jpg';
+  return null;
+}
+
+/** Picks the best studio food photo key from a menu dish or combo title. */
+export function inferArtworkKeyFromTitle(
+  title: string
+): NonNullable<MasterItem['artworkKey']> {
+  const t = title.toLowerCase();
+  if (t.includes('pongal')) return 'pongal';
+  if (t.includes('idli') || t.includes('idly') || t.includes('tiffin')) return 'idli';
+  if (t.includes('biryani')) return 'biryani';
+  if (t.includes('paneer') || t.includes('pulao')) return 'paneer';
+  if (t.includes('coffee') || t.includes('tea') || t.includes('chai')) return 'coffee';
+  if (t.includes('cooler') || t.includes('lemon') || t.includes('juice') || t.includes('buttermilk')) {
+    return 'cooler';
+  }
+  if (t.includes('dosa')) return 'dosa';
+  return 'thali';
+}
+
 export function resolveItemImageSrc(
   item?: Pick<MasterItem, 'id' | 'sku' | 'name' | 'category' | 'type' | 'artworkKey' | 'imageUrl'>,
   artworkKey?: MasterItem['artworkKey'],
@@ -34,41 +78,31 @@ export function resolveItemImageSrc(
   const directUrl = imageUrl || item?.imageUrl;
   if (directUrl) return directUrl;
 
-  const key = artworkKey || item?.artworkKey;
-  if (key) return `/dishes/${key}.jpg`;
-
   if (item?.sku && SKU_IMAGE_MAP[item.sku]) {
     return SKU_IMAGE_MAP[item.sku];
   }
 
   const label = `${item?.name ?? ''} ${item?.category ?? ''}`.toLowerCase();
-  if (label.includes('decoction') || label.includes('coffee')) return '/dishes/coffee.jpg';
-  if (label.includes('potato') || label.includes('filling') || label.includes('bhaji')) {
-    return '/dishes/extra-salna.jpg';
+  const titleMatch = findTitleMatchedArtworkSrc(item?.name ?? '');
+  if (titleMatch) return titleMatch;
+  if (label.trim()) {
+    const labelMatch = findTitleMatchedArtworkSrc(label);
+    if (labelMatch) return labelMatch;
+    if (label.includes('rice')) return '/dishes/raw-rice.jpg';
+    if (label.includes('urad') || label.includes('dal')) return '/dishes/raw-urad.jpg';
+    if (label.includes('onion')) return '/dishes/raw-onion.jpg';
+    if (label.includes('tomato')) return '/dishes/raw-tomato.jpg';
+    if (label.includes('potato')) return '/dishes/raw-onion.jpg';
+    if (label.includes('ghee') || label.includes('milk') || label.includes('dairy')) {
+      return '/dishes/extra-ghee.jpg';
+    }
+    if (label.includes('box') || label.includes('pack') || label.includes('cover')) {
+      return '/dishes/raw-pack.jpg';
+    }
   }
-  if (label.includes('pulao') || label.includes('paneer')) return '/dishes/paneer.jpg';
-  if (label.includes('biryani')) return '/dishes/biryani.jpg';
-  if (label.includes('batter')) return '/dishes/semi-batter.jpg';
-  if (label.includes('sambar') || label.includes('gravy') || label.includes('gravies')) {
-    return '/dishes/extra-sambar.jpg';
-  }
-  if (label.includes('chutney') || label.includes('sauce')) return '/dishes/extra-chutney.jpg';
-  if (label.includes('idli') || label.includes('idly')) return '/dishes/extra-idli.jpg';
-  if (label.includes('vada')) return '/dishes/extra-vada.jpg';
-  if (label.includes('pongal')) return '/dishes/pongal.jpg';
-  if (label.includes('dosa')) return '/dishes/extra-dosa.jpg';
-  if (label.includes('salna')) return '/dishes/extra-salna.jpg';
-  if (label.includes('egg')) return '/dishes/extra-egg.jpg';
-  if (label.includes('thali')) return '/dishes/thali.jpg';
-  if (label.includes('rice')) return '/dishes/raw-rice.jpg';
-  if (label.includes('urad') || label.includes('dal')) return '/dishes/raw-urad.jpg';
-  if (label.includes('onion')) return '/dishes/raw-onion.jpg';
-  if (label.includes('tomato')) return '/dishes/raw-tomato.jpg';
-  if (label.includes('ghee') || label.includes('milk') || label.includes('dairy')) {
-    return '/dishes/extra-ghee.jpg';
-  }
-  if (label.includes('box') || label.includes('pack')) return '/dishes/raw-pack.jpg';
-  if (label.includes('lemon') || label.includes('cooler')) return '/dishes/cooler.jpg';
+
+  const key = artworkKey || item?.artworkKey;
+  if (key) return `/dishes/${key}.jpg`;
 
   return item?.type === 'RAW_MATERIAL'
     ? '/dishes/raw-rice.jpg'
@@ -80,10 +114,10 @@ export function resolveItemImageSrc(
 const DISH_LABELS: Record<NonNullable<MasterItem['artworkKey']>, string> = {
   dosa: 'Mini Sambar Idli Bowl',
   idli: 'Mini Sambar Idli Bowl',
-  thali: 'Executive South Indian Thali',
-  biryani: 'Chettinad Chicken Biryani Bowl',
+  thali: 'Executive Pure Veg Meals Box',
+  biryani: 'Veg Dum Biryani Bowl',
   paneer: 'Paneer Tikka Pulao Box',
-  pongal: 'Ven Pongal & Coconut Chutney',
+  pongal: 'Ven Pongal Bowl',
   coffee: 'Kumbakonam Filter Coffee',
   cooler: 'Fresh Mint Lemon Cooler',
 };
