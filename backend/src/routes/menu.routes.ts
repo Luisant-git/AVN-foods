@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { mapMasterItem, mapRecipeBom } from '../lib/mappers.js';
 import { prisma } from '../lib/prisma.js';
+import { syncStockActiveFlags } from '../lib/stockAvailability.js';
 
 export const menuRouter = Router();
 
@@ -124,7 +125,23 @@ menuRouter.post('/items', async (req, res) => {
       gstPct: data.gstPct,
       prepTimeMins: data.prepTimeMins ?? (data.type === 'FINISHED_MENU' ? 4 : undefined),
       imageUrl: data.imageUrl,
-      artworkKey: data.artworkKey ?? (data.type === 'FINISHED_MENU' ? 'idli' : undefined),
+      artworkKey:
+        data.artworkKey ??
+        (data.type === 'FINISHED_MENU'
+          ? /pongal/i.test(data.name)
+            ? 'pongal'
+            : /biryani/i.test(data.name)
+              ? 'biryani'
+              : /paneer|pulao/i.test(data.name)
+                ? 'paneer'
+                : /coffee|tea|chai/i.test(data.name)
+                  ? 'coffee'
+                  : /cooler|lemon|juice|buttermilk/i.test(data.name)
+                    ? 'cooler'
+                    : /idli|idly|tiffin/i.test(data.name)
+                      ? 'idli'
+                      : 'thali'
+          : undefined),
       spiceOptions: data.spiceOptions,
       addons: data.addons,
       isActive: data.isActive ?? true,
@@ -144,23 +161,39 @@ menuRouter.patch('/items/:id', async (req, res) => {
   }
 
   const body = req.body as Partial<z.infer<typeof createItemSchema>>;
-  const updated = await prisma.masterItem.update({
-    where: { id },
-    data: {
-      ...(body.name !== undefined ? { name: body.name } : {}),
-      ...(body.description !== undefined ? { description: body.description } : {}),
-      ...(body.portionSummary !== undefined ? { portionSummary: body.portionSummary } : {}),
-      ...(body.category !== undefined ? { category: body.category } : {}),
-      ...(body.prepMode !== undefined ? { prepMode: body.prepMode } : {}),
-      ...(body.storeStock !== undefined ? { storeStock: body.storeStock } : {}),
-      ...(body.counterStock !== undefined ? { counterStock: body.counterStock } : {}),
-      ...(body.unitCost !== undefined ? { unitCost: body.unitCost } : {}),
-      ...(body.sellingPrice !== undefined ? { sellingPrice: body.sellingPrice } : {}),
-      ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl } : {}),
-      ...(body.isBestseller !== undefined ? { isBestseller: body.isBestseller } : {}),
-      ...(body.isVeg !== undefined ? { isVeg: body.isVeg } : {}),
-      ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.masterItem.update({
+      where: { id },
+      data: {
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.portionSummary !== undefined ? { portionSummary: body.portionSummary } : {}),
+        ...(body.category !== undefined ? { category: body.category } : {}),
+        ...(body.prepMode !== undefined ? { prepMode: body.prepMode } : {}),
+        ...(body.storeStock !== undefined ? { storeStock: body.storeStock } : {}),
+        ...(body.counterStock !== undefined ? { counterStock: body.counterStock } : {}),
+        ...(body.unitCost !== undefined ? { unitCost: body.unitCost } : {}),
+        ...(body.sellingPrice !== undefined ? { sellingPrice: body.sellingPrice } : {}),
+        ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl } : {}),
+        ...(body.isBestseller !== undefined ? { isBestseller: body.isBestseller } : {}),
+        ...(body.isVeg !== undefined ? { isVeg: body.isVeg } : {}),
+        ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+      },
+    });
+
+    if (
+      body.isActive === undefined &&
+      (body.counterStock !== undefined || body.storeStock !== undefined)
+    ) {
+      await syncStockActiveFlags(tx, {
+        deactivateZeroStock: true,
+        reactivateMenuIds: saved.type === 'FINISHED_MENU' ? [saved.id] : [],
+        reactivatePrepIds: saved.type === 'SEMI_FINISHED' ? [saved.id] : [],
+      });
+      return tx.masterItem.findUniqueOrThrow({ where: { id } });
+    }
+
+    return saved;
   });
 
   res.json(mapMasterItem(updated));

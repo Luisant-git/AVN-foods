@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { mapProductionBatch } from '../lib/mappers.js';
 import { prisma } from '../lib/prisma.js';
+import { syncStockActiveFlags } from '../lib/stockAvailability.js';
 
 export const productionRouter = Router();
 
@@ -165,6 +166,10 @@ productionRouter.post('/batches/:id/dispatch', async (req, res) => {
         data: {
           counterStock: Math.round(((target.counterStock ?? 0) + addQty) * 100) / 100,
         },
+      });
+      await syncStockActiveFlags(tx, {
+        deactivateZeroStock: false,
+        reactivatePrepIds: [target.id],
       });
     }
 

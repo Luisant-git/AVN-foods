@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { mapPosOrder } from '../lib/mappers.js';
 import { prisma } from '../lib/prisma.js';
+import { syncStockActiveFlags } from '../lib/stockAvailability.js';
 
 export const ordersRouter = Router();
 
@@ -17,7 +18,7 @@ const orderItemSchema = z.object({
 });
 
 const createOrderSchema = z.object({
-  orderType: z.enum(['SELF_SERVICE', 'TAKEAWAY', 'DINE_IN', 'SWIGGY', 'ZOMATO', 'ZAROZ']),
+  orderType: z.enum(['TAKEAWAY', 'SWIGGY', 'ZOMATO', 'ZAROZ']),
   paymentMode: z.enum(['UPI', 'CASH', 'CARD']),
   tableNumber: z.number().int().positive().optional(),
   customerName: z.string().trim().optional(),
@@ -46,6 +47,15 @@ ordersRouter.get('/', async (req, res) => {
   });
 
   res.json(list.map(mapPosOrder));
+});
+
+/** Lists registered & repeat customers for outlet/production assignment dropdowns */
+ordersRouter.get('/customers', async (_req, res) => {
+  const list = await prisma.customer.findMany({
+    orderBy: { verifiedAt: 'desc' },
+    select: { id: true, name: true, phone: true },
+  });
+  res.json(list);
 });
 
 /** Customer Tablet personal order history lookup */
@@ -176,6 +186,8 @@ ordersRouter.post('/', async (req, res) => {
       }
     }
 
+    await syncStockActiveFlags(tx, { deactivateZeroStock: true });
+
     return order;
   });
 
@@ -249,9 +261,12 @@ ordersRouter.post('/:id/void', async (req, res) => {
       include: { items: true },
     });
 
+    const reactivateMenuIds: string[] = [];
+    const reactivatePrepIds: string[] = [];
     for (const line of existing.items) {
       const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
       if (!master) continue;
+      reactivateMenuIds.push(master.id);
       await tx.masterItem.update({
         where: { id: master.id },
         data: {
@@ -259,7 +274,42 @@ ordersRouter.post('/:id/void', async (req, res) => {
           storeStock: master.storeStock + line.qty,
         },
       });
+
+      const bom = await tx.recipeBom.findUnique({
+        where: { targetItemId: line.itemId },
+        include: { ingredients: true },
+      });
+      if (bom && bom.batchYieldQty > 0) {
+        const ratio = line.qty / bom.batchYieldQty;
+        for (const ing of bom.ingredients) {
+          const ingItem = await tx.masterItem.findUnique({ where: { id: ing.itemId } });
+          if (!ingItem) continue;
+          const restoreQty = Math.round(ing.grossQty * ratio * 1000) / 1000;
+          if (ingItem.type === 'SEMI_FINISHED') {
+            reactivatePrepIds.push(ingItem.id);
+            await tx.masterItem.update({
+              where: { id: ingItem.id },
+              data: {
+                counterStock: Math.round(((ingItem.counterStock ?? ingItem.storeStock) + restoreQty) * 100) / 100,
+              },
+            });
+          } else {
+            await tx.masterItem.update({
+              where: { id: ingItem.id },
+              data: {
+                storeStock: Math.round((ingItem.storeStock + restoreQty) * 100) / 100,
+              },
+            });
+          }
+        }
+      }
     }
+
+    await syncStockActiveFlags(tx, {
+      deactivateZeroStock: false,
+      reactivateMenuIds,
+      reactivatePrepIds,
+    });
 
     return { order: updated };
   });
