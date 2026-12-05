@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   ChefHat,
+  ChevronDown,
   Eye,
   Layers,
   Plus,
@@ -11,10 +13,13 @@ import {
   Search,
   Send,
   Sparkles,
+  Store,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
+import { isPackagingConsumable } from '../data/mockData';
 import { ProductionBatch } from '../types/erp';
 import { DishArtwork } from './DishArtwork';
 
@@ -25,6 +30,273 @@ interface DraftIssueLine {
   grossWeight: number;
   trimWastage: number;
 }
+
+interface DropdownOption {
+  value: string;
+  label: string;
+  subLabel?: string;
+  badge?: string;
+  group?: string;
+  artworkItem?: Parameters<typeof DishArtwork>[0]['item'];
+  iconType?: 'customer' | 'outlet';
+}
+
+const SearchableDropdown: React.FC<{
+  value: string;
+  onChange: (value: string) => void;
+  options: DropdownOption[];
+  placeholder?: string;
+  searchPlaceholder?: string;
+  compact?: boolean;
+  searchable?: boolean;
+}> = ({
+  value,
+  onChange,
+  options,
+  placeholder = 'Select option',
+  searchPlaceholder = 'Search...',
+  compact = false,
+  searchable,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; openUp: boolean }>({
+    top: 0,
+    left: 0,
+    width: 280,
+    openUp: false,
+  });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const selected = options.find((o) => o.value === value);
+
+  const updatePosition = () => {
+    if (!btnRef.current) return;
+    const rect = btnRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 280 && rect.top > 280;
+    setPos({
+      top: openUp ? rect.top - 6 : rect.bottom + 6,
+      left: Math.max(12, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 300) - 12)),
+      width: Math.max(rect.width, 300),
+      openUp,
+    });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        menuRef.current?.contains(e.target as Node) ||
+        btnRef.current?.contains(e.target as Node)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const handleScroll = () => updatePosition();
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleScroll);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleScroll);
+    };
+  }, [open]);
+
+  const showSearch = searchable ?? options.length > 4;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!showSearch || !q) return options;
+    return options.filter(
+      (o) =>
+        o.label.toLowerCase().includes(q) ||
+        (o.subLabel ?? '').toLowerCase().includes(q) ||
+        (o.group ?? '').toLowerCase().includes(q)
+    );
+  }, [options, search, showSearch]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, DropdownOption[]>();
+    for (const opt of filtered) {
+      const g = opt.group ?? '';
+      const arr = map.get(g) ?? [];
+      arr.push(opt);
+      map.set(g, arr);
+    }
+    return Array.from(map.entries());
+  }, [filtered]);
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={() => {
+          setSearch('');
+          setOpen((prev) => !prev);
+        }}
+        className={`flex w-full items-center justify-between gap-2 rounded-xl border-2 bg-white text-left transition ${
+          open ? 'border-[#FF5A1F] ring-2 ring-orange-500/15' : 'border-slate-300 hover:border-[#FF5A1F]'
+        } ${compact ? 'h-10 px-2.5' : 'h-11 px-3.5'}`}
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          {selected?.artworkItem ? (
+            <DishArtwork
+              item={selected.artworkItem}
+              className={compact ? 'h-6 w-6 shrink-0 rounded-md' : 'h-7 w-7 shrink-0 rounded-lg'}
+            />
+          ) : selected?.iconType === 'customer' ? (
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-[#FF5A1F]">
+              <User className="h-3.5 w-3.5" />
+            </span>
+          ) : selected?.iconType === 'outlet' ? (
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+              <Store className="h-3.5 w-3.5" />
+            </span>
+          ) : null}
+          <span className="min-w-0">
+            <span
+              className={`block truncate text-xs ${
+                selected ? 'font-extrabold text-slate-950' : 'font-semibold text-slate-400'
+              }`}
+            >
+              {selected?.label ?? placeholder}
+            </span>
+            {!compact && selected?.subLabel && (
+              <span className="block truncate text-[10px] font-semibold text-slate-500">
+                {selected.subLabel}
+              </span>
+            )}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          {selected?.badge && (
+            <span className="hidden rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 sm:inline-block">
+              {selected.badge}
+            </span>
+          )}
+          <ChevronDown
+            className={`h-4 w-4 text-slate-500 transition-transform ${open ? 'rotate-180 text-[#FF5A1F]' : ''}`}
+          />
+        </span>
+      </button>
+
+      {open && (
+        <div
+          ref={menuRef}
+          style={{
+            position: 'fixed',
+            top: pos.openUp ? undefined : pos.top,
+            bottom: pos.openUp ? window.innerHeight - pos.top : undefined,
+            left: pos.left,
+            width: pos.width,
+            zIndex: 70,
+          }}
+          className="overflow-hidden rounded-2xl border-2 border-slate-200 bg-white shadow-2xl"
+        >
+          {showSearch && (
+            <div className="border-b border-slate-100 bg-slate-50 p-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-8 text-xs font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:border-[#FF5A1F] focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="max-h-64 overflow-y-auto p-1.5">
+            {groups.length === 0 ? (
+              <p className="px-3 py-4 text-center text-xs font-semibold text-slate-400">
+                No matching options found
+              </p>
+            ) : (
+              groups.map(([groupName, groupOpts]) => (
+                <div key={groupName || 'default'} className="mb-1 last:mb-0">
+                  {groupName && (
+                    <p className="px-2.5 pt-2 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {groupName}
+                    </p>
+                  )}
+                  <div className="space-y-0.5">
+                    {groupOpts.map((opt) => {
+                      const isActive = opt.value === value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            onChange(opt.value);
+                            setOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition ${
+                            isActive
+                              ? 'bg-orange-50 text-[#FF5A1F]'
+                              : 'text-slate-800 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            {opt.artworkItem ? (
+                              <DishArtwork
+                                item={opt.artworkItem}
+                                className="h-7 w-7 shrink-0 rounded-lg"
+                              />
+                            ) : opt.iconType === 'customer' ? (
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-[#FF5A1F]">
+                                <User className="h-3.5 w-3.5" />
+                              </span>
+                            ) : opt.iconType === 'outlet' ? (
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                                <Store className="h-3.5 w-3.5" />
+                              </span>
+                            ) : null}
+                            <span className="min-w-0">
+                              <span className="block truncate text-xs font-extrabold text-slate-950">
+                                {opt.label}
+                              </span>
+                              {opt.subLabel && (
+                                <span className="block truncate text-[11px] font-semibold text-slate-500">
+                                  {opt.subLabel}
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-2">
+                            {opt.badge && (
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                {opt.badge}
+                              </span>
+                            )}
+                            {isActive && <Check className="h-4 w-4 text-[#FF5A1F]" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
 
 export const ProductionPage: React.FC = () => {
   const {
@@ -46,22 +318,16 @@ export const ProductionPage: React.FC = () => {
     () => items.filter((i) => i.type === 'SEMI_FINISHED'),
     [items]
   );
-  const materialCandidates = useMemo(
-    () => items.filter((i) => i.type === 'RAW_MATERIAL' || i.type === 'SEMI_FINISHED'),
+  const storeRawCandidates = useMemo(
+    () => items.filter((i) => i.type === 'RAW_MATERIAL' && !isPackagingConsumable(i.category)),
     [items]
   );
 
-  const OUTLET_OPTIONS = [
-    'Main Restaurant Outlet',
-    'Outlet CK Hot Bain-Marie',
-    'Outlet Thermal Beverage Bar',
-    'Outlet Cold Dispenser',
-    'Branch Outlet #2',
-  ];
+  const TARGET_CUSTOMER_OUTLET_OPTIONS = ['Outlet', 'Customer'] as const;
 
   const [targetItemId, setTargetItemId] = useState<string>('');
   const [plannedQty, setPlannedQty] = useState<number>(100);
-  const [counterName, setCounterName] = useState<string>('Main Restaurant Outlet');
+  const [counterName, setCounterName] = useState<string>('Outlet');
   const [draftMaterials, setDraftMaterials] = useState<DraftIssueLine[]>([]);
 
   // Modals: View Materials & Log Output Yield
@@ -105,14 +371,16 @@ export const ProductionPage: React.FC = () => {
     const bom = boms.find((b) => b.targetItemId === targetId);
     if (bom && bom.ingredients.length > 0) {
       const scale = bom.batchYieldQty > 0 ? qty / bom.batchYieldQty : 1;
-      return bom.ingredients.map((ing) => {
-        const grossWeight = Math.round(ing.grossQty * scale * 100) / 100;
-        const trimWastage = Math.round(grossWeight * (ing.trimLossPct / 100) * 100) / 100;
-        return { itemId: ing.itemId, grossWeight, trimWastage };
-      });
+      const bomRows = bom.ingredients
+        .filter((ing) => storeRawCandidates.some((s) => s.id === ing.itemId))
+        .map((ing) => {
+          const grossWeight = Math.round(ing.grossQty * scale * 100) / 100;
+          const trimWastage = Math.round(grossWeight * (ing.trimLossPct / 100) * 100) / 100;
+          return { itemId: ing.itemId, grossWeight, trimWastage };
+        });
+      if (bomRows.length > 0) return bomRows;
     }
-    const fallbackMat = materialCandidates[0];
-    return fallbackMat ? [{ itemId: fallbackMat.id, grossWeight: 5, trimWastage: 0.2 }] : [];
+    return [{ itemId: '', grossWeight: 0, trimWastage: 0 }];
   };
 
   const openProductionEntry = (presetTargetId?: string, presetQty?: number) => {
@@ -126,11 +394,12 @@ export const ProductionPage: React.FC = () => {
       '';
     const matchingBom = boms.find((b) => b.targetItemId === chosenId);
     const chosenQty = presetQty ?? matchingBom?.batchYieldQty ?? 50;
-    const chosenItem = items.find((i) => i.id === chosenId);
 
     setTargetItemId(chosenId);
     setPlannedQty(chosenQty);
-    setCounterName(chosenItem?.counterStall ? `Outlet ${chosenItem.counterStall.replace(/^Outlet\s+/i, '')}` : 'Main Restaurant Outlet');
+    setCounterName((prev) =>
+      prev === 'Customer' || prev === 'Outlet' ? prev : 'Outlet'
+    );
     setDraftMaterials(buildMaterialsFromBom(chosenId, chosenQty));
     setShowEntryPage(true);
   };
@@ -138,11 +407,9 @@ export const ProductionPage: React.FC = () => {
   const handleTargetChange = (nextTargetId: string) => {
     const matchingBom = boms.find((b) => b.targetItemId === nextTargetId);
     const nextQty = matchingBom?.batchYieldQty ?? plannedQty;
-    const chosenItem = items.find((i) => i.id === nextTargetId);
 
     setTargetItemId(nextTargetId);
     setPlannedQty(nextQty);
-    setCounterName(chosenItem?.counterStall ? `Outlet ${chosenItem.counterStall.replace(/^Outlet\s+/i, '')}` : 'Main Restaurant Outlet');
     setDraftMaterials(buildMaterialsFromBom(nextTargetId, nextQty));
   };
 
@@ -150,7 +417,11 @@ export const ProductionPage: React.FC = () => {
     const safeQty = Math.max(1, nextQty);
     setPlannedQty(safeQty);
     if (boms.some((b) => b.targetItemId === targetItemId)) {
-      setDraftMaterials(buildMaterialsFromBom(targetItemId, safeQty));
+      const bomRows = buildMaterialsFromBom(targetItemId, safeQty);
+      const customRows = draftMaterials.filter(
+        (r) => !r.itemId || !bomRows.some((b) => b.itemId === r.itemId)
+      );
+      setDraftMaterials([...bomRows, ...customRows]);
     }
   };
 
@@ -164,21 +435,24 @@ export const ProductionPage: React.FC = () => {
     let totalCost = 0;
     let validCount = 0;
     const rows = draftMaterials.map((row) => {
-      const mat = materialCandidates.find((m) => m.id === row.itemId);
+      const mat = storeRawCandidates.find((m) => m.id === row.itemId);
+      const itemName = mat?.name ?? '';
+      const unit = mat?.uom.issueUnit ?? '';
       const netConsumed = Math.max(0, Math.round((row.grossWeight - row.trimWastage) * 100) / 100);
       const cost = mat ? Math.round(row.grossWeight * mat.unitCost * 100) / 100 : 0;
-      if (mat && row.grossWeight > 0) {
+      const isValid = Boolean(mat) && row.grossWeight > 0;
+      if (isValid) {
         totalCost += cost;
         validCount += 1;
       }
-      return { row, mat, netConsumed, cost };
+      return { row, mat, itemName, unit, netConsumed, cost, isValid };
     });
     return {
       rows,
       totalCost: Math.round(totalCost * 100) / 100,
       validCount,
     };
-  }, [draftMaterials, materialCandidates]);
+  }, [draftMaterials, storeRawCandidates]);
 
   const handleCreateBatch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -188,7 +462,7 @@ export const ProductionPage: React.FC = () => {
     const resolvedTargetId = selectedTargetItem.id;
 
     const issuedMaterials = computedIssueSummary.rows
-      .filter((r) => r.mat && r.row.grossWeight > 0)
+      .filter((r) => r.isValid && r.mat)
       .map(({ row, mat, netConsumed, cost }) => ({
         itemId: mat!.id,
         itemName: mat!.name,
@@ -283,21 +557,21 @@ export const ProductionPage: React.FC = () => {
                   No prepared items found in Kitchen Prep Master. Add single food items there first.
                 </div>
               ) : (
-                <select
-                  value={selectedTargetItem?.id ?? ''}
-                  onChange={(e) => handleTargetChange(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-900 focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
-                >
-                  {targetCandidates.map((item) => {
-                    const hasBom = boms.some((b) => b.targetItemId === item.id);
-                    return (
-                      <option key={item.id} value={item.id}>
-                        {item.name} · {item.category} ({item.uom.issueUnit})
-                        {hasBom ? ' · BOM Ready' : ''}
-                      </option>
-                    );
-                  })}
-                </select>
+                <div className="mt-1">
+                  <SearchableDropdown
+                    value={selectedTargetItem?.id ?? ''}
+                    onChange={handleTargetChange}
+                    searchPlaceholder="Search Kitchen Prep item or category..."
+                    options={targetCandidates.map((item) => ({
+                      value: item.id,
+                      label: item.name,
+                      subLabel: `${item.category} · ${item.uom.issueUnit} (Stock: ${item.counterStock ?? item.storeStock} ${item.uom.issueUnit})`,
+                      badge: boms.some((b) => b.targetItemId === item.id) ? 'BOM Ready' : undefined,
+                      group: item.category,
+                      artworkItem: item,
+                    }))}
+                  />
+                </div>
               )}
             </div>
 
@@ -312,27 +586,28 @@ export const ProductionPage: React.FC = () => {
                 required
                 value={plannedQty}
                 onChange={(e) => handlePlannedQtyChange(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-extrabold text-slate-900 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                className="mt-1 h-11 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 text-sm font-black text-slate-950 tabular-nums focus:border-[#FF5A1F] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-600">
-                Target Customer Outlet
+              <label className="block text-[11px] font-extrabold text-slate-700">
+                Target Customer / Outlet
               </label>
-              <select
-                value={counterName}
-                onChange={(e) => setCounterName(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-900 focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
-              >
-                {Array.from(new Set([counterName, ...OUTLET_OPTIONS]))
-                  .filter(Boolean)
-                  .map((outlet) => (
-                    <option key={outlet} value={outlet}>
-                      {outlet}
-                    </option>
-                  ))}
-              </select>
+              <div className="mt-1">
+                <SearchableDropdown
+                  searchable={false}
+                  value={
+                    counterName === 'Customer' || counterName === 'Outlet' ? counterName : 'Outlet'
+                  }
+                  onChange={setCounterName}
+                  options={TARGET_CUSTOMER_OUTLET_OPTIONS.map((opt) => ({
+                    value: opt,
+                    label: opt,
+                    iconType: opt === 'Customer' ? ('customer' as const) : ('outlet' as const),
+                  }))}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -351,67 +626,81 @@ export const ProductionPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const first = materialCandidates[0];
-                if (!first) return;
-                setDraftMaterials((prev) => [
-                  ...prev,
-                  { itemId: first.id, grossWeight: 5, trimWastage: 0 },
-                ]);
-              }}
-              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-emerald-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Material
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {draftMaterials.some((d) => d.itemId) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftMaterials([{ itemId: '', grossWeight: 0, trimWastage: 0 }])
+                  }
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                >
+                  Clear All
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  setDraftMaterials((prev) => [
+                    ...prev,
+                    { itemId: '', grossWeight: 0, trimWastage: 0 },
+                  ])
+                }
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-emerald-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Material
+              </button>
+            </div>
           </div>
 
           <div className="p-5">
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[740px] text-left text-xs">
+              <table className="w-full min-w-[760px] text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-100/80 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                     <th className="px-3 py-2.5">#</th>
                     <th className="px-3 py-2.5">Material (Central Store)</th>
                     <th className="w-28 px-3 py-2.5 text-right">Gross Weight</th>
-                    <th className="w-20 px-3 py-2.5 text-center">UoM</th>
-                    <th className="w-32 px-3 py-2.5 text-right">Prep Wastage</th>
+                    <th className="w-24 px-3 py-2.5 text-center">UoM</th>
+                    <th className="w-28 px-3 py-2.5 text-right">Prep Wastage</th>
                     <th className="w-28 px-3 py-2.5 text-right">Net Consumed</th>
                     <th className="w-28 px-3 py-2.5 text-right">Est. Cost</th>
                     <th className="w-12 px-2 py-2.5 text-center">Del</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {computedIssueSummary.rows.map(({ row, mat, netConsumed, cost }, idx) => (
-                    <tr key={`${row.itemId}-${idx}`} className="hover:bg-slate-50/70">
+                  {computedIssueSummary.rows.map(({ row, mat, unit, netConsumed, cost }, idx) => (
+                    <tr key={`${row.itemId || 'empty'}-${idx}`} className="hover:bg-slate-50/70">
                       <td className="px-3 py-2.5 font-bold text-slate-400 tabular-nums">
                         {idx + 1}
                       </td>
                       <td className="px-3 py-2.5">
-                        <select
+                        <SearchableDropdown
+                          compact
                           value={row.itemId}
-                          onChange={(e) =>
+                          placeholder="Select Raw Material from Store..."
+                          searchPlaceholder="Search Central Store Raw Material..."
+                          onChange={(nextId) =>
                             setDraftMaterials((prev) =>
-                              prev.map((r, i) => (i === idx ? { ...r, itemId: e.target.value } : r))
+                              prev.map((r, i) => (i === idx ? { ...r, itemId: nextId } : r))
                             )
                           }
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-[#FF5A1F] focus:outline-none"
-                        >
-                          {materialCandidates.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name} (Stock: {m.storeStock} {m.uom.issueUnit})
-                            </option>
-                          ))}
-                        </select>
+                          options={storeRawCandidates.map((m) => ({
+                            value: m.id,
+                            label: m.name,
+                            subLabel: `Stock: ${m.storeStock} ${m.uom.issueUnit} · ₹${m.unitCost}/${m.uom.issueUnit}`,
+                            group: m.category,
+                          }))}
+                        />
                       </td>
                       <td className="px-3 py-2.5">
                         <input
                           type="number"
                           min={0.1}
                           step="0.1"
-                          value={row.grossWeight}
+                          placeholder="0"
+                          value={row.grossWeight === 0 ? '' : row.grossWeight}
                           onChange={(e) =>
                             setDraftMaterials((prev) =>
                               prev.map((r, i) =>
@@ -419,12 +708,12 @@ export const ProductionPage: React.FC = () => {
                               )
                             )
                           }
-                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-bold text-slate-900 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-bold text-slate-900 placeholder:font-semibold placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                         />
                       </td>
                       <td className="px-3 py-2.5 text-center">
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                          {mat?.uom.issueUnit ?? 'Unit'}
+                          {unit || '—'}
                         </span>
                       </td>
                       <td className="px-3 py-2.5">
@@ -432,7 +721,8 @@ export const ProductionPage: React.FC = () => {
                           type="number"
                           min={0}
                           step="0.05"
-                          value={row.trimWastage}
+                          placeholder="0"
+                          value={row.trimWastage === 0 ? '' : row.trimWastage}
                           onChange={(e) =>
                             setDraftMaterials((prev) =>
                               prev.map((r, i) =>
@@ -440,14 +730,14 @@ export const ProductionPage: React.FC = () => {
                               )
                             )
                           }
-                          className="w-full rounded-lg border border-rose-200 bg-rose-50/40 px-2.5 py-1.5 text-right font-bold text-rose-700 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                          className="w-full rounded-lg border border-rose-200 bg-rose-50/40 px-2.5 py-1.5 text-right font-bold text-rose-700 placeholder:font-semibold placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                         />
                       </td>
                       <td className="px-3 py-2.5 text-right font-bold text-slate-800 tabular-nums">
-                        {netConsumed} {mat?.uom.issueUnit ?? ''}
+                        {mat && row.grossWeight > 0 ? `${netConsumed} ${unit}` : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-right font-extrabold text-slate-900 tabular-nums">
-                        ₹{cost.toLocaleString('en-IN')}
+                        {mat && row.grossWeight > 0 ? `₹${cost.toLocaleString('en-IN')}` : '—'}
                       </td>
                       <td className="px-2 py-2.5 text-center">
                         <button

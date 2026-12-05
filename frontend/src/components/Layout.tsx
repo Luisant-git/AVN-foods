@@ -96,20 +96,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     {
       group: 'Central Kitchen',
       items: [
+        { id: 'kitchen-master', label: 'Kitchen Prep Master', icon: ChefHat },
         {
           id: 'production',
           label: 'Production & Yield',
           icon: ChefHat,
           badge: varianceAlerts > 0 ? String(varianceAlerts) : undefined,
         },
-        { id: 'dispatch', label: 'Counter Dispatch', icon: Truck },
+        { id: 'dispatch', label: 'Outlet Dispatch', icon: Truck },
       ],
     },
     {
       group: 'Store & Masters',
       items: [
         { id: 'menu-master', label: 'Menu Master', icon: BookOpen },
-        { id: 'kitchen-master', label: 'Kitchen Prep Master', icon: ChefHat },
         { id: 'masters-bom', label: 'Item Master & BOM', icon: ShoppingBag },
         { id: 'category-master', label: 'Category Master', icon: Tag },
         { id: 'unit-master', label: 'Unit Master', icon: Scale },
