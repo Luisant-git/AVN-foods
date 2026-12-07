@@ -7,7 +7,10 @@ import { ItemType, MasterItem } from '../types/erp';
 type StockTypeFilter = 'ALL' | ItemType | 'PACKAGING';
 
 export const InventoryPage: React.FC = () => {
-  const { items, updateMasterItem, setActiveSection } = useErp();
+  const { items, stockTransactions, refreshStockTransactions, updateMasterItem, setActiveSection } =
+    useErp();
+  const [activeView, setActiveView] = useState<'STOCK' | 'LEDGER'>('STOCK');
+  const [txTypeFilter, setTxTypeFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<StockTypeFilter>('ALL');
   const [onlyLow, setOnlyLow] = useState(false);
@@ -97,6 +100,134 @@ export const InventoryPage: React.FC = () => {
       </div>
 
       <div className="rounded-none border border-[#E5E7EB] bg-white p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveView('STOCK')}
+              className={`rounded-lg px-3.5 py-1.5 font-bold transition ${
+                activeView === 'STOCK' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+              }`}
+            >
+              Stock Balances ({items.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveView('LEDGER');
+                void refreshStockTransactions();
+              }}
+              className={`rounded-lg px-3.5 py-1.5 font-bold transition ${
+                activeView === 'LEDGER' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+              }`}
+            >
+              Stock Ledger ({stockTransactions.length})
+            </button>
+          </div>
+        </div>
+
+        {activeView === 'LEDGER' ? (
+          <div className="space-y-4">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'ALL',
+                  'PURCHASE',
+                  'SALE',
+                  'PRODUCTION_OUT',
+                  'PRODUCTION_IN',
+                  'ADJUSTMENT',
+                  'OPENING',
+                ].map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTxTypeFilter(t)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      txTypeFilter === t
+                        ? 'bg-slate-900 text-white'
+                        : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {t.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search item or reference..."
+                  className="w-full rounded-xl border border-slate-200 py-2 pr-8 pl-9 text-xs focus:border-[#FF5A1F] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="px-3 py-2.5">Date</th>
+                    <th className="px-3 py-2.5">Item</th>
+                    <th className="px-3 py-2.5">Transaction Type</th>
+                    <th className="px-3 py-2.5 text-right">Qty In</th>
+                    <th className="px-3 py-2.5 text-right">Qty Out</th>
+                    <th className="px-3 py-2.5 text-right">Balance</th>
+                    <th className="px-3 py-2.5">Reference</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {stockTransactions
+                    .filter((tx) => {
+                      if (txTypeFilter !== 'ALL' && tx.type !== txTypeFilter) return false;
+                      if (search.trim()) {
+                        const q = search.toLowerCase();
+                        return (
+                          tx.itemName.toLowerCase().includes(q) ||
+                          (tx.reference ?? '').toLowerCase().includes(q)
+                        );
+                      }
+                      return true;
+                    })
+                    .map((tx) => (
+                      <tr key={tx.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 text-slate-500 tabular-nums">
+                          {new Date(tx.date).toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2.5 font-bold text-slate-900">{tx.itemName}</td>
+                        <td className="px-3 py-2.5">
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                            {tx.type}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-bold text-emerald-700 tabular-nums">
+                          {tx.quantityIn > 0 ? `+${tx.quantityIn}` : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-bold text-rose-600 tabular-nums">
+                          {tx.quantityOut > 0 ? `-${tx.quantityOut}` : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-extrabold text-slate-900 tabular-nums">
+                          {tx.balance}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600">
+                          {tx.reference || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  {stockTransactions.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-xs text-slate-400">
+                        No stock ledger transactions recorded yet. New purchases, sales, production batches, and adjustments appear here.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             {(
@@ -249,6 +380,8 @@ export const InventoryPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        </>
+        )}
       </div>
 
       {/* Adjust Stock Modal */}

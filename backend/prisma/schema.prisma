@@ -42,6 +42,7 @@ enum PaymentMode {
   UPI
   CASH
   CARD
+  CREDIT
 }
 
 enum BatchStatus {
@@ -112,6 +113,9 @@ model MasterItem {
   portionSummary        String?
   type                  ItemType
   category              String
+  batchCode             String?
+  hsnCode               String?
+  defaultSupplierId     String?
   prepMode              String?
   counterStall          String?
   isBestseller          Boolean   @default(false)
@@ -121,11 +125,14 @@ model MasterItem {
   sellUnit              String?
   purchaseToIssueFactor Float     @default(1)
   storeStock            Float     @default(0)
+  minStock              Float     @default(0)
   reorderLevel          Float     @default(0)
   counterStock          Float?
   counterMinThreshold   Float?
   unitCost              Float     @default(0)
+  wholesaleRate         Float     @default(0)
   sellingPrice          Float?
+  mrp                   Float     @default(0)
   gstPct                Float     @default(5)
   prepTimeMins          Int?
   imageUrl              String?   @db.Text
@@ -136,8 +143,9 @@ model MasterItem {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  bomTarget             RecipeBom?      @relation("BomTargetItem")
-  bomIngredientRefs     BomIngredient[] @relation("BomIngredientItem")
+  bomTarget             RecipeBom?         @relation("BomTargetItem")
+  bomIngredientRefs     BomIngredient[]    @relation("BomIngredientItem")
+  stockTransactions     StockTransaction[]
 }
 
 model RecipeBom {
@@ -182,11 +190,15 @@ model PosOrder {
   customerName  String?
   customerPhone String?
   orderType     OrderChannel
+  rateType      String         @default("Retail Rate")
   paymentMode   PaymentMode
   status        OrderStatus    @default(PREPARING)
   cashierName   String
   subtotal      Float
+  discountPct   Float          @default(0)
+  discount      Float          @default(0)
   gstTotal      Float
+  roundOff      Float          @default(0)
   grandTotal    Float
   voidReason    String?
   createdAt     DateTime       @default(now())
@@ -205,62 +217,107 @@ model PosOrderItem {
   order             PosOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   itemId            String
   name              String
+  unit              String?
   qty               Int
   price             Float
+  discPct           Float    @default(0)
+  discAmt           Float    @default(0)
   gstPct            Float
+  taxAmt            Float    @default(0)
+  total             Float    @default(0)
   isVeg             Boolean  @default(true)
   customizationNote String?
 }
 
 model ProductionBatch {
-  id               String               @id
-  batchCode        String               @unique
+  id               String                   @id
+  batchCode        String                   @unique
+  workName         String?
+  productionDate   String?
   targetItemId     String
   targetItemName   String
   plannedQty       Float
-  actualOutputQty  Float                @default(0)
+  actualOutputQty  Float                    @default(0)
   unit             String
   expectedYieldPct Float
-  actualYieldPct   Float                @default(0)
-  varianceQty      Float                @default(0)
-  varianceFlag     VarianceFlag         @default(OK)
-  status           BatchStatus          @default(IN_PROGRESS)
+  actualYieldPct   Float                    @default(0)
+  varianceQty      Float                    @default(0)
+  varianceFlag     VarianceFlag             @default(OK)
+  status           BatchStatus              @default(IN_PROGRESS)
   supervisor       String
   startedAt        String
   dispatchedAt     String?
   counterName      String?
-  createdAt        DateTime             @default(now())
-  updatedAt        DateTime             @updatedAt
+  notes            String?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
   issuedMaterials  BatchMaterialIssue[]
+  outcomes         ProductionBatchOutcome[]
+  outcomeLogs      ProductionOutcomeLog[]
 }
 
 model BatchMaterialIssue {
-  id          String          @id @default(cuid())
-  batchId     String
-  batch       ProductionBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  itemId      String
-  itemName    String
-  unit        String
-  grossWeight Float
-  trimWastage Float
-  netConsumed Float
-  cost        Float
+  id                String          @id @default(cuid())
+  batchId           String
+  batch             ProductionBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  itemId            String
+  itemName          String
+  materialCode      String?
+  materialBatchCode String?
+  unit              String
+  grossWeight       Float
+  trimWastage       Float
+  netConsumed       Float
+  cost              Float
+}
+
+model ProductionBatchOutcome {
+  id              String          @id @default(cuid())
+  batchId         String
+  batch           ProductionBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  itemId          String
+  itemName        String
+  unit            String
+  plannedQty      Float           @default(0)
+  actualOutputQty Float           @default(0)
+  status          BatchStatus     @default(IN_PROGRESS)
+  completedAt     String?
+}
+
+model ProductionOutcomeLog {
+  id         String          @id @default(cuid())
+  batchId    String
+  batch      ProductionBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  itemId     String
+  itemName   String
+  qty        Float
+  loggedAt   String
+  createdAt  DateTime        @default(now())
 }
 
 model PurchaseInvoice {
-  id            String                @id
-  invoiceNo     String                @unique
-  supplierName  String
-  supplierGstin String
-  date          String
-  paymentMode   PurchasePaymentMode
-  paymentStatus PurchasePaymentStatus @default(PENDING)
-  subtotal      Float
-  gstAmount     Float
-  grandTotal    Float
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
-  items         PurchaseLineItem[]
+  id                String                @id
+  entryNo           String?
+  invoiceNo         String                @unique
+  supplierInvoiceNo String?
+  invoiceDate       String?
+  supplierId        String?
+  supplierName      String
+  supplierGstin     String
+  date              String
+  paymentMode       PurchasePaymentMode
+  paymentStatus     PurchasePaymentStatus @default(PENDING)
+  subtotal          Float
+  discountPct       Float                 @default(0)
+  discount          Float                 @default(0)
+  transportCharge   Float                 @default(0)
+  wages             Float                 @default(0)
+  gstAmount         Float
+  roundOff          Float                 @default(0)
+  grandTotal        Float
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  items             PurchaseLineItem[]
 }
 
 model PurchaseLineItem {
@@ -269,11 +326,45 @@ model PurchaseLineItem {
   purchase   PurchaseInvoice @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   itemId     String
   itemName   String
+  batchCode  String?
   qty        Float
   unit       String
   rate       Float
+  wRate      Float           @default(0)
+  sRate      Float           @default(0)
+  mrp        Float           @default(0)
+  discPct    Float           @default(0)
+  discAmt    Float           @default(0)
   gstPct     Float
+  taxAmt     Float           @default(0)
   total      Float
+}
+
+enum StockTxType {
+  OPENING
+  PURCHASE
+  SALE
+  PURCHASE_RETURN
+  SALE_RETURN
+  PRODUCTION_IN
+  PRODUCTION_OUT
+  ADJUSTMENT
+}
+
+model StockTransaction {
+  id          String      @id @default(cuid())
+  date        DateTime    @default(now())
+  itemId      String
+  item        MasterItem  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  itemName    String
+  type        StockTxType
+  quantityIn  Float       @default(0)
+  quantityOut Float       @default(0)
+  balance     Float
+  reference   String?
+  createdAt   DateTime    @default(now())
+
+  @@index([itemId, date])
 }
 
 enum ExpensePaymentMode {
@@ -315,6 +406,7 @@ model MasterCategory {
 model MasterUnit {
   id               String   @id
   name             String
+  shortCode        String?
   baseUnit         String
   conversionFactor Float    @default(1)
   scope            String   @default("ALL")
@@ -335,14 +427,21 @@ model MasterGstSlab {
 }
 
 model MasterSupplier {
-  id            String   @id
-  name          String
-  gstin         String   @default("")
-  phone         String?
-  contactPerson String?
-  address       String?
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                 String   @id
+  name               String
+  gstin              String   @default("")
+  phone              String?
+  email              String?
+  contactPerson      String?
+  address            String?
+  state              String?
+  openingBalance     Float    @default(0)
+  openingBalanceType String   @default("Cr")
+  accountNo          String?
+  ifscCode           String?
+  bankBranch         String?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 

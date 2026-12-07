@@ -14,8 +14,11 @@ import {
   createUnitApi,
   deleteBomApi,
   deleteCategoryApi,
+  deleteExpenseApi,
   deleteGstSlabApi,
   deleteMasterItemApi,
+  deleteProductionBatchApi,
+  deletePurchaseApi,
   deleteSupplierApi,
   deleteUnitApi,
   dispatchBatchApi,
@@ -26,13 +29,19 @@ import {
   fetchOrdersApi,
   fetchProductionBatchesApi,
   fetchPurchasesApi,
+  fetchStockTransactionsApi,
   loginStaff,
   markPurchasePaidApi,
   setApiToken,
+  updateBatchOutcomeApi,
   updateCategoryApi,
+  updateExpenseApi,
   updateGstSlabApi,
   updateMasterItemApi,
+  updateOrderApi,
   updateOrderStatusApi,
+  updateProductionBatchApi,
+  updatePurchaseApi,
   updateSupplierApi,
   updateUnitApi,
   voidOrderApi,
@@ -76,6 +85,7 @@ import {
   PurchaseInvoice,
   RecipeBom,
   RoleDefinition,
+  StockTransaction,
   UserRole,
 } from '../types/erp';
 
@@ -116,10 +126,14 @@ function loadPortalSession(targetPortalId: PortalId) {
 
 interface NewOrderPayload {
   orderType: OrderChannel;
-  paymentMode: 'UPI' | 'CASH' | 'CARD';
+  rateType?: string;
+  paymentMode: 'UPI' | 'CASH' | 'CARD' | 'CREDIT';
   tableNumber?: number;
   customerName?: string;
   customerPhone?: string;
+  discountPct?: number;
+  discount?: number;
+  roundOff?: number;
   items: PosOrderItem[];
 }
 
@@ -169,52 +183,53 @@ interface ErpContextValue {
   units: MasterUnit[];
   gstSlabs: MasterGstSlab[];
   suppliers: MasterSupplier[];
+  stockTransactions: StockTransaction[];
+  refreshStockTransactions: () => Promise<void>;
   pettyCash: PettyCashAdvance[];
   lastOrderToken: PosOrder | null;
   clearLastOrderToken: () => void;
   placePosOrder: (payload: NewOrderPayload) => PosOrder;
+  updatePosOrder: (orderId: string, payload: NewOrderPayload) => Promise<{ ok: boolean; error?: string; order?: PosOrder }>;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   voidPosOrder: (orderId: string, reason: string, managerPin?: string) => Promise<{ ok: boolean; error?: string }>;
   addMasterItem: (item: MasterItem) => Promise<{ ok: boolean; error?: string }>;
   updateMasterItem: (
     itemId: string,
-    patch: Partial<{
-      name: string;
-      description: string;
-      portionSummary: string;
-      category: string;
-      storeStock: number;
-      counterStock: number;
-      unitCost: number;
-      sellingPrice: number;
-      imageUrl: string;
-      isBestseller: boolean;
-      isVeg: boolean;
-      isActive: boolean;
-    }>
+    patch: Parameters<typeof updateMasterItemApi>[1]
   ) => Promise<{ ok: boolean; error?: string }>;
   deleteMasterItem: (itemId: string) => Promise<{ ok: boolean; error?: string }>;
   addRecipeBom: (bom: RecipeBom) => Promise<{ ok: boolean; error?: string }>;
   deleteRecipeBom: (bomId: string) => Promise<{ ok: boolean; error?: string }>;
-  addPurchaseInvoice: (invoice: PurchaseInvoice) => void;
+  addPurchaseInvoice: (invoice: PurchaseInvoice) => Promise<{ ok: boolean; error?: string }>;
+  updatePurchaseInvoice: (invoiceId: string, invoice: PurchaseInvoice) => Promise<{ ok: boolean; error?: string }>;
+  deletePurchaseInvoice: (invoiceId: string) => Promise<{ ok: boolean; error?: string }>;
   markPurchasePaid: (invoiceId: string) => void;
-  createProductionBatch: (batch: ProductionBatch) => void;
+  createProductionBatch: (batch: ProductionBatch & { finish?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  updateProductionBatch: (batchId: string, patch: Partial<ProductionBatch> & { finish?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  updateBatchOutcome: (batchId: string, payload: { itemId: string; addedQty: number; finish?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  deleteProductionBatch: (batchId: string) => Promise<{ ok: boolean; error?: string }>;
   completeProductionBatch: (batchId: string, actualOutput: number) => void;
   dispatchBatchToCounter: (batchId: string) => void;
   syncBiometricDevices: () => void;
   updateLeaveStatus: (leaveId: string, status: 'APPROVED' | 'REJECTED') => void;
   addExpenseVoucher: (voucher: ExpenseVoucher) => void;
+  updateExpenseVoucher: (voucherId: string, patch: Partial<ExpenseVoucher>) => Promise<{ ok: boolean; error?: string }>;
   approveExpenseVoucher: (voucherId: string) => void;
+  deleteExpenseVoucher: (voucherId: string) => Promise<{ ok: boolean; error?: string }>;
   addMasterCategory: (payload: Omit<MasterCategory, 'id'>) => Promise<{ ok: boolean; error?: string }>;
+  updateMasterCategory: (id: string, patch: Partial<MasterCategory>) => Promise<{ ok: boolean; error?: string }>;
   toggleMasterCategory: (id: string, isActive: boolean) => Promise<void>;
   deleteMasterCategory: (id: string) => Promise<void>;
   addMasterUnit: (payload: Omit<MasterUnit, 'id'>) => Promise<{ ok: boolean; error?: string }>;
+  updateMasterUnit: (id: string, patch: Partial<MasterUnit>) => Promise<{ ok: boolean; error?: string }>;
   toggleMasterUnit: (id: string, isActive: boolean) => Promise<void>;
   deleteMasterUnit: (id: string) => Promise<void>;
   addGstSlab: (payload: Omit<MasterGstSlab, 'id'>) => Promise<{ ok: boolean; error?: string }>;
+  updateGstSlab: (id: string, patch: Partial<MasterGstSlab>) => Promise<{ ok: boolean; error?: string }>;
   toggleGstSlab: (id: string, isActive: boolean) => Promise<void>;
   deleteGstSlab: (id: string) => Promise<void>;
   addMasterSupplier: (payload: Omit<MasterSupplier, 'id'>) => Promise<{ ok: boolean; error?: string }>;
+  updateMasterSupplier: (id: string, patch: Partial<MasterSupplier>) => Promise<{ ok: boolean; error?: string }>;
   toggleMasterSupplier: (id: string, isActive: boolean) => Promise<void>;
   deleteMasterSupplier: (id: string) => Promise<void>;
   reconcilePettyCash: (id: string) => void;
@@ -273,6 +288,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [units, setUnits] = useState<MasterUnit[]>([]);
   const [gstSlabs, setGstSlabs] = useState<MasterGstSlab[]>([]);
   const [suppliers, setSuppliers] = useState<MasterSupplier[]>([]);
+  const [stockTransactions, setStockTransactions] = useState<StockTransaction[]>([]);
   const [pettyCash, setPettyCash] = useState<PettyCashAdvance[]>(INITIAL_PETTY_CASH);
   const [tokenCounter, setTokenCounter] = useState<number>(106);
   const [lastOrderToken, setLastOrderToken] = useState<PosOrder | null>(null);
@@ -335,6 +351,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         remotePurchases,
         remoteExpenses,
         remoteMasterConfig,
+        remoteStockTxs,
       ] = await Promise.all([
         fetchItemsApi(),
         fetchBomsApi(),
@@ -343,6 +360,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchPurchasesApi(),
         fetchExpensesApi(),
         fetchMasterConfigApi(),
+        fetchStockTransactionsApi().catch(() => [] as StockTransaction[]),
       ]);
       setItems(remoteItems);
       setBoms(remoteBoms);
@@ -354,6 +372,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUnits(remoteMasterConfig.units);
       setGstSlabs(remoteMasterConfig.gstSlabs);
       setSuppliers(remoteMasterConfig.suppliers ?? []);
+      setStockTransactions(remoteStockTxs);
       const maxToken = remoteOrders.reduce((max, o) => {
         const num = Number(o.tokenNo.replace(/\D/g, '')) || 0;
         return Math.max(max, num);
@@ -525,10 +544,34 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const refreshStockTransactions = useCallback(async () => {
+    try {
+      const list = await fetchStockTransactionsApi();
+      setStockTransactions(list);
+    } catch {
+      // ignore transient fetch errors
+    }
+  }, []);
+
   const placePosOrder = (payload: NewOrderPayload): PosOrder => {
-    const subtotal = payload.items.reduce((sum, i) => sum + i.price * i.qty, 0);
-    const gstTotal = payload.items.reduce((sum, i) => sum + (i.price * i.qty * i.gstPct) / 100, 0);
-    const grandTotal = Math.round((subtotal + gstTotal) * 100) / 100;
+    const subtotal =
+      Math.round(
+        payload.items.reduce(
+          (sum, i) => sum + Math.max(0, i.price * i.qty - (i.discAmt ?? 0)),
+          0
+        ) * 100
+      ) / 100;
+    const gstTotal =
+      Math.round(
+        payload.items.reduce((sum, i) => {
+          const lineSub = Math.max(0, i.price * i.qty - (i.discAmt ?? 0));
+          const lineTax = i.taxAmt && i.taxAmt > 0 ? i.taxAmt : (lineSub * i.gstPct) / 100;
+          return sum + lineTax;
+        }, 0) * 100
+      ) / 100;
+    const grandTotal =
+      Math.round((subtotal + gstTotal - (payload.discount ?? 0) + (payload.roundOff ?? 0)) * 100) /
+      100;
     const nextToken = `T-${tokenCounter}`;
     setTokenCounter((c) => c + 1);
 
@@ -541,6 +584,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       elapsedMins: 0,
       orderType: payload.orderType,
+      rateType: payload.rateType ?? 'Retail Rate',
       paymentMode: payload.paymentMode,
       status: 'PREPARING',
       cashierName: payload.customerName
@@ -548,7 +592,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : roleDef.personName,
       items: payload.items,
       subtotal,
-      gstTotal: Math.round(gstTotal * 100) / 100,
+      discountPct: payload.discountPct ?? 0,
+      discount: payload.discount ?? 0,
+      gstTotal,
+      roundOff: payload.roundOff ?? 0,
       grandTotal,
     };
 
@@ -571,11 +618,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     createOrderApi({
       orderType: payload.orderType,
+      rateType: payload.rateType ?? 'Retail Rate',
       paymentMode: payload.paymentMode,
       tableNumber: payload.tableNumber,
       customerName: payload.customerName,
       customerPhone: payload.customerPhone,
       cashierName: newOrder.cashierName,
+      discountPct: payload.discountPct ?? 0,
+      discount: payload.discount ?? 0,
+      roundOff: payload.roundOff ?? 0,
       items: payload.items,
     })
       .then((saved) => {
@@ -584,6 +635,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setApiStatus('online');
         setApiError(null);
         void fetchItemsApi().then(setItems).catch(() => {});
+        void refreshStockTransactions();
       })
       .catch((err) => {
         if (isNetworkFailure(err)) {
@@ -594,6 +646,37 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
     return newOrder;
+  };
+
+  const updatePosOrder = async (
+    orderId: string,
+    payload: NewOrderPayload
+  ): Promise<{ ok: boolean; error?: string; order?: PosOrder }> => {
+    try {
+      const saved = await updateOrderApi(orderId, {
+        orderType: payload.orderType,
+        rateType: payload.rateType ?? 'Retail Rate',
+        paymentMode: payload.paymentMode,
+        tableNumber: payload.tableNumber,
+        customerName: payload.customerName,
+        customerPhone: payload.customerPhone,
+        discountPct: payload.discountPct ?? 0,
+        discount: payload.discount ?? 0,
+        roundOff: payload.roundOff ?? 0,
+        items: payload.items,
+      });
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? saved : o)));
+      setApiStatus('online');
+      setApiError(null);
+      void fetchItemsApi().then(setItems).catch(() => {});
+      void refreshStockTransactions();
+      return { ok: true, order: saved };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to update order');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
   };
 
   const freeTable = (tableNo: number) => {
@@ -756,9 +839,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const addPurchaseInvoice = (invoice: PurchaseInvoice) => {
+  const addPurchaseInvoice = async (
+    invoice: PurchaseInvoice
+  ): Promise<{ ok: boolean; error?: string }> => {
     setPurchases((prev) => [invoice, ...prev]);
-    // Update store stock (and counter stock for direct-bought menu items) on GRN entry
     setItems((prev) =>
       prev.map((item) => {
         const line = invoice.items.find((l) => l.itemId === item.id);
@@ -769,23 +853,68 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...(item.type === 'FINISHED_MENU'
             ? { counterStock: Math.round(((item.counterStock ?? 0) + line.qty) * 100) / 100 }
             : {}),
-          unitCost: line.rate,
+          ...(line.rate > 0 ? { unitCost: line.rate } : {}),
+          ...(line.wRate && line.wRate > 0 ? { wholesaleRate: line.wRate } : {}),
+          ...(line.sRate && line.sRate > 0 ? { sellingPrice: line.sRate } : {}),
+          ...(line.mrp && line.mrp > 0 ? { mrp: line.mrp } : {}),
+          ...(line.batchCode ? { batchCode: line.batchCode } : {}),
         };
       })
     );
-    createPurchaseApi(invoice)
-      .then(() => {
-        setApiStatus('online');
-        setApiError(null);
-        void fetchItemsApi().then(setItems).catch(() => {});
-      })
-      .catch((err) => {
-        if (isNetworkFailure(err)) {
-          setApiStatus('offline');
-        }
-        setApiError(getBackendErrorMessage(err, 'Failed to save purchase GRN'));
-        void refreshFromBackend();
-      });
+    try {
+      const saved = await createPurchaseApi(invoice);
+      setPurchases((prev) => prev.map((p) => (p.id === invoice.id ? saved : p)));
+      setApiStatus('online');
+      setApiError(null);
+      void fetchItemsApi().then(setItems).catch(() => {});
+      void refreshStockTransactions();
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to save purchase GRN');
+      setApiError(message);
+      void refreshFromBackend();
+      return { ok: false, error: message };
+    }
+  };
+
+  const updatePurchaseInvoice = async (
+    invoiceId: string,
+    invoice: PurchaseInvoice
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await updatePurchaseApi(invoiceId, invoice);
+      setPurchases((prev) => prev.map((p) => (p.id === invoiceId ? saved : p)));
+      setApiStatus('online');
+      setApiError(null);
+      void fetchItemsApi().then(setItems).catch(() => {});
+      void refreshStockTransactions();
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to update purchase invoice');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const deletePurchaseInvoice = async (
+    invoiceId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await deletePurchaseApi(invoiceId);
+      setPurchases((prev) => prev.filter((p) => p.id !== invoiceId));
+      setApiStatus('online');
+      setApiError(null);
+      void fetchItemsApi().then(setItems).catch(() => {});
+      void refreshStockTransactions();
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to delete purchase invoice');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
   };
 
   const markPurchasePaid = (invoiceId: string) => {
@@ -806,9 +935,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
   };
 
-  const createProductionBatch = (batch: ProductionBatch) => {
+  const createProductionBatch = async (
+    batch: ProductionBatch & { finish?: boolean }
+  ): Promise<{ ok: boolean; error?: string }> => {
     setBatches((prev) => [batch, ...prev]);
-    // Deduct issued raw materials from central store stock
     setItems((prev) =>
       prev.map((item) => {
         const issued = batch.issuedMaterials.find((m) => m.itemId === item.id);
@@ -819,19 +949,78 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       })
     );
-    createProductionBatchApi(batch)
-      .then(() => {
-        setApiStatus('online');
-        setApiError(null);
-        void fetchItemsApi().then(setItems).catch(() => {});
-      })
-      .catch((err) => {
-        if (isNetworkFailure(err)) {
-          setApiStatus('offline');
-        }
-        setApiError(getBackendErrorMessage(err, 'Failed to start production batch'));
-        void refreshFromBackend();
-      });
+    try {
+      const saved = await createProductionBatchApi(batch);
+      setBatches((prev) => prev.map((b) => (b.id === batch.id ? saved : b)));
+      setApiStatus('online');
+      setApiError(null);
+      void fetchItemsApi().then(setItems).catch(() => {});
+      void refreshStockTransactions();
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to start production batch');
+      setApiError(message);
+      void refreshFromBackend();
+      return { ok: false, error: message };
+    }
+  };
+
+  const updateProductionBatch = async (
+    batchId: string,
+    patch: Partial<ProductionBatch> & { finish?: boolean }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await updateProductionBatchApi(batchId, patch);
+      setBatches((prev) => prev.map((b) => (b.id === batchId ? saved : b)));
+      setApiStatus('online');
+      setApiError(null);
+      void fetchItemsApi().then(setItems).catch(() => {});
+      void refreshStockTransactions();
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to update production batch');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const updateBatchOutcome = async (
+    batchId: string,
+    payload: { itemId: string; addedQty: number; finish?: boolean }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await updateBatchOutcomeApi(batchId, payload);
+      setBatches((prev) => prev.map((b) => (b.id === batchId ? saved : b)));
+      setApiStatus('online');
+      setApiError(null);
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to update batch outcome');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const deleteProductionBatch = async (
+    batchId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await deleteProductionBatchApi(batchId);
+      setBatches((prev) => prev.filter((b) => b.id !== batchId));
+      setApiStatus('online');
+      setApiError(null);
+      void fetchItemsApi().then(setItems).catch(() => {});
+      void refreshStockTransactions();
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to delete production batch');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
   };
 
   const completeProductionBatch = (batchId: string, actualOutput: number) => {
@@ -967,6 +1156,37 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
   };
 
+  const updateExpenseVoucher = async (
+    voucherId: string,
+    patch: Partial<ExpenseVoucher>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await updateExpenseApi(voucherId, patch);
+      setExpenses((prev) => prev.map((e) => (e.id === voucherId ? saved : e)));
+      setApiStatus('online');
+      setApiError(null);
+      return { ok: true };
+    } catch (err) {
+      const msg = getBackendErrorMessage(err, 'Failed to update expense voucher');
+      return { ok: false, error: msg };
+    }
+  };
+
+  const deleteExpenseVoucher = async (
+    voucherId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await deleteExpenseApi(voucherId);
+      setExpenses((prev) => prev.filter((e) => e.id !== voucherId));
+      setApiStatus('online');
+      setApiError(null);
+      return { ok: true };
+    } catch (err) {
+      const msg = getBackendErrorMessage(err, 'Failed to delete expense voucher');
+      return { ok: false, error: msg };
+    }
+  };
+
   const addMasterCategory = async (
     payload: Omit<MasterCategory, 'id'>
   ): Promise<{ ok: boolean; error?: string }> => {
@@ -979,6 +1199,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       if (isNetworkFailure(err)) setApiStatus('offline');
       const message = getBackendErrorMessage(err, 'Failed to save category');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const updateMasterCategory = async (
+    id: string,
+    patch: Partial<MasterCategory>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await updateCategoryApi(id, patch);
+      setCategories((prev) => prev.map((c) => (c.id === id ? saved : c)));
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to update category');
       setApiError(message);
       return { ok: false, error: message };
     }
@@ -1025,6 +1261,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const updateMasterUnit = async (
+    id: string,
+    patch: Partial<MasterUnit>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await updateUnitApi(id, patch);
+      setUnits((prev) => prev.map((u) => (u.id === id ? saved : u)));
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to update unit');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
   const toggleMasterUnit = async (id: string, isActive: boolean) => {
     setUnits((prev) => prev.map((u) => (u.id === id ? { ...u, isActive } : u)));
     try {
@@ -1066,6 +1318,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const updateGstSlab = async (
+    id: string,
+    patch: Partial<MasterGstSlab>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await updateGstSlabApi(id, patch);
+      setGstSlabs((prev) => prev.map((g) => (g.id === id ? saved : g)));
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to update GST slab');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
   const toggleGstSlab = async (id: string, isActive: boolean) => {
     setGstSlabs((prev) => prev.map((g) => (g.id === id ? { ...g, isActive } : g)));
     try {
@@ -1102,6 +1370,24 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       if (isNetworkFailure(err)) setApiStatus('offline');
       const message = getBackendErrorMessage(err, 'Failed to save supplier');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const updateMasterSupplier = async (
+    id: string,
+    patch: Partial<MasterSupplier>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await updateSupplierApi(id, patch);
+      setSuppliers((prev) =>
+        prev.map((s) => (s.id === id ? saved : s)).sort((a, b) => a.name.localeCompare(b.name))
+      );
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to update supplier');
       setApiError(message);
       return { ok: false, error: message };
     }
@@ -1220,10 +1506,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         units,
         gstSlabs,
         suppliers,
+        stockTransactions,
+        refreshStockTransactions,
         pettyCash,
         lastOrderToken,
         clearLastOrderToken: () => setLastOrderToken(null),
         placePosOrder,
+        updatePosOrder,
         updateOrderStatus,
         voidPosOrder,
         addMasterItem,
@@ -1232,24 +1521,35 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addRecipeBom,
         deleteRecipeBom,
         addPurchaseInvoice,
+        updatePurchaseInvoice,
+        deletePurchaseInvoice,
         markPurchasePaid,
         createProductionBatch,
+        updateProductionBatch,
+        updateBatchOutcome,
+        deleteProductionBatch,
         completeProductionBatch,
         dispatchBatchToCounter,
         syncBiometricDevices,
         updateLeaveStatus,
         addExpenseVoucher,
+        updateExpenseVoucher,
         approveExpenseVoucher,
+        deleteExpenseVoucher,
         addMasterCategory,
+        updateMasterCategory,
         toggleMasterCategory,
         deleteMasterCategory,
         addMasterUnit,
+        updateMasterUnit,
         toggleMasterUnit,
         deleteMasterUnit,
         addGstSlab,
+        updateGstSlab,
         toggleGstSlab,
         deleteGstSlab,
         addMasterSupplier,
+        updateMasterSupplier,
         toggleMasterSupplier,
         deleteMasterSupplier,
         reconcilePettyCash,

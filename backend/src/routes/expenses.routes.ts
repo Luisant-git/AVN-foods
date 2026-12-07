@@ -73,3 +73,56 @@ expensesRouter.patch('/:id/approve', async (req, res) => {
   res.json(updated);
 });
 
+const updateExpenseSchema = z.object({
+  date: z.string().min(1).optional(),
+  category: z.string().min(1).optional(),
+  description: z.string().min(1).optional(),
+  amount: z.number().positive().optional(),
+  paymentMode: z.enum(['CASH', 'UPI', 'BANK']).optional(),
+  paidBy: z.string().min(1).optional(),
+  hasReceiptImage: z.boolean().optional(),
+  approvalStatus: z.enum(['APPROVED', 'PENDING']).optional(),
+});
+
+/** Updates an existing expense voucher (POS ExpenseEntry edit parity) */
+expensesRouter.put('/:id', async (req, res) => {
+  const { id } = req.params;
+  const parsed = updateExpenseSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid expense update payload', details: parsed.error.flatten() });
+    return;
+  }
+  const existing = await prisma.expenseVoucher.findUnique({ where: { id } });
+  if (!existing) {
+    res.status(404).json({ error: 'Expense voucher not found' });
+    return;
+  }
+  const d = parsed.data;
+  const updated = await prisma.expenseVoucher.update({
+    where: { id },
+    data: {
+      ...(d.date !== undefined ? { date: d.date } : {}),
+      ...(d.category !== undefined ? { category: d.category } : {}),
+      ...(d.description !== undefined ? { description: d.description } : {}),
+      ...(d.amount !== undefined ? { amount: d.amount } : {}),
+      ...(d.paymentMode !== undefined ? { paymentMode: d.paymentMode } : {}),
+      ...(d.paidBy !== undefined ? { paidBy: d.paidBy } : {}),
+      ...(d.hasReceiptImage !== undefined ? { hasReceiptImage: d.hasReceiptImage } : {}),
+      ...(d.approvalStatus !== undefined ? { approvalStatus: d.approvalStatus } : {}),
+    },
+  });
+  res.json(updated);
+});
+
+/** Deletes an expense voucher */
+expensesRouter.delete('/:id', async (req, res) => {
+  const { id } = req.params;
+  const existing = await prisma.expenseVoucher.findUnique({ where: { id } });
+  if (!existing) {
+    res.status(404).json({ error: 'Expense voucher not found' });
+    return;
+  }
+  await prisma.expenseVoucher.delete({ where: { id } });
+  res.json({ deleted: true, id });
+});
+

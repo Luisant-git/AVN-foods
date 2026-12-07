@@ -20,6 +20,9 @@ const createItemSchema = z.object({
   portionSummary: z.string().optional(),
   type: z.enum(['RAW_MATERIAL', 'SEMI_FINISHED', 'FINISHED_MENU']),
   category: z.string().trim().min(1),
+  batchCode: z.string().optional(),
+  hsnCode: z.string().optional(),
+  defaultSupplierId: z.string().optional(),
   prepMode: z.enum(['LIVE_COUNTER', 'CK_DISPATCHED']).optional(),
   counterStall: z.string().optional(),
   isBestseller: z.boolean().optional(),
@@ -31,11 +34,14 @@ const createItemSchema = z.object({
     purchaseToIssueFactor: z.number().positive(),
   }),
   storeStock: z.number().nonnegative().default(0),
+  minStock: z.number().nonnegative().default(0),
   reorderLevel: z.number().nonnegative().default(0),
   counterStock: z.number().nonnegative().optional(),
   counterMinThreshold: z.number().nonnegative().optional(),
   unitCost: z.number().nonnegative(),
+  wholesaleRate: z.number().nonnegative().default(0),
   sellingPrice: z.number().nonnegative().optional(),
+  mrp: z.number().nonnegative().default(0),
   gstPct: z.number().nonnegative().default(5),
   prepTimeMins: z.number().int().positive().optional(),
   imageUrl: z.string().optional(),
@@ -83,6 +89,39 @@ menuRouter.get('/items', async (req, res) => {
   res.json(items.map(mapMasterItem));
 });
 
+/** Generates next auto SKU code like RM-001, SF-001, PRD-001 */
+menuRouter.get('/items/next-code', async (req, res) => {
+  const type = typeof req.query.type === 'string' ? req.query.type : 'FINISHED_MENU';
+  const prefix = type === 'RAW_MATERIAL' ? 'RM-' : type === 'SEMI_FINISHED' ? 'SF-' : 'PRD-';
+  const rows = await prisma.masterItem.findMany({
+    where: { sku: { startsWith: prefix } },
+    select: { sku: true },
+  });
+  let maxNum = 0;
+  for (const r of rows) {
+    const m = r.sku.match(new RegExp(`^${prefix}(\\d+)$`, 'i'));
+    if (m) {
+      maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    }
+  }
+  res.json({ code: `${prefix}${String(maxNum + 1).padStart(3, '0')}` });
+});
+
+/** Lists Stock Ledger Transactions */
+menuRouter.get('/stock-transactions', async (req, res) => {
+  const itemId = typeof req.query.itemId === 'string' ? req.query.itemId : undefined;
+  const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+  const txs = await prisma.stockTransaction.findMany({
+    where: {
+      ...(itemId ? { itemId } : {}),
+      ...(type ? { type: type as any } : {}),
+    },
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    take: 250,
+  });
+  res.json(txs);
+});
+
 /** Creates a new Menu / Master Item (supports base64 image upload from Masters UI) */
 menuRouter.post('/items', async (req, res) => {
   const parsed = createItemSchema.safeParse(req.body);
@@ -98,54 +137,78 @@ menuRouter.post('/items', async (req, res) => {
   const id = data.id?.trim() || `${prefix}-${suffix}`;
   const sku = data.sku?.trim() || `${prefix}-${suffix}`;
 
-  const created = await prisma.masterItem.create({
-    data: {
-      id,
-      sku,
-      name: data.name,
-      description: data.description,
-      portionSummary: data.portionSummary,
-      type: data.type,
-      category: data.category,
-      prepMode: data.prepMode,
-      counterStall: data.counterStall,
-      isBestseller: data.isBestseller ?? false,
-      isVeg: data.isVeg ?? true,
-      purchaseUnit: data.uom.purchaseUnit,
-      issueUnit: data.uom.issueUnit,
-      sellUnit: data.uom.sellUnit ?? data.uom.issueUnit,
-      purchaseToIssueFactor: data.uom.purchaseToIssueFactor,
-      storeStock: data.storeStock,
-      reorderLevel: data.reorderLevel,
-      counterStock: data.counterStock ?? (data.type === 'FINISHED_MENU' ? data.storeStock : undefined),
-      counterMinThreshold:
-        data.counterMinThreshold ?? (data.type === 'FINISHED_MENU' ? 20 : undefined),
-      unitCost: data.unitCost,
-      sellingPrice: data.sellingPrice,
-      gstPct: data.gstPct,
-      prepTimeMins: data.prepTimeMins ?? (data.type === 'FINISHED_MENU' ? 4 : undefined),
-      imageUrl: data.imageUrl,
-      artworkKey:
-        data.artworkKey ??
-        (data.type === 'FINISHED_MENU'
-          ? /pongal/i.test(data.name)
-            ? 'pongal'
-            : /biryani/i.test(data.name)
-              ? 'biryani'
-              : /paneer|pulao/i.test(data.name)
-                ? 'paneer'
-                : /coffee|tea|chai/i.test(data.name)
-                  ? 'coffee'
-                  : /cooler|lemon|juice|buttermilk/i.test(data.name)
-                    ? 'cooler'
-                    : /idli|idly|tiffin/i.test(data.name)
-                      ? 'idli'
-                      : 'thali'
-          : undefined),
-      spiceOptions: data.spiceOptions,
-      addons: data.addons,
-      isActive: data.isActive ?? true,
-    },
+  const created = await prisma.$transaction(async (tx) => {
+    const item = await tx.masterItem.create({
+      data: {
+        id,
+        sku,
+        name: data.name,
+        description: data.description,
+        portionSummary: data.portionSummary,
+        type: data.type,
+        category: data.category,
+        batchCode: data.batchCode?.trim() || null,
+        hsnCode: data.hsnCode?.trim() || null,
+        defaultSupplierId: data.defaultSupplierId?.trim() || null,
+        prepMode: data.prepMode,
+        counterStall: data.counterStall,
+        isBestseller: data.isBestseller ?? false,
+        isVeg: data.isVeg ?? true,
+        purchaseUnit: data.uom.purchaseUnit,
+        issueUnit: data.uom.issueUnit,
+        sellUnit: data.uom.sellUnit ?? data.uom.issueUnit,
+        purchaseToIssueFactor: data.uom.purchaseToIssueFactor,
+        storeStock: data.storeStock,
+        minStock: data.minStock,
+        reorderLevel: data.reorderLevel,
+        counterStock: data.counterStock ?? (data.type === 'FINISHED_MENU' ? data.storeStock : undefined),
+        counterMinThreshold:
+          data.counterMinThreshold ?? (data.type === 'FINISHED_MENU' ? 20 : undefined),
+        unitCost: data.unitCost,
+        wholesaleRate: data.wholesaleRate,
+        sellingPrice: data.sellingPrice,
+        mrp: data.mrp,
+        gstPct: data.gstPct,
+        prepTimeMins: data.prepTimeMins ?? (data.type === 'FINISHED_MENU' ? 4 : undefined),
+        imageUrl: data.imageUrl,
+        artworkKey:
+          data.artworkKey ??
+          (data.type === 'FINISHED_MENU'
+            ? /pongal/i.test(data.name)
+              ? 'pongal'
+              : /biryani/i.test(data.name)
+                ? 'biryani'
+                : /paneer|pulao/i.test(data.name)
+                  ? 'paneer'
+                  : /coffee|tea|chai/i.test(data.name)
+                    ? 'coffee'
+                    : /cooler|lemon|juice|buttermilk/i.test(data.name)
+                      ? 'cooler'
+                      : /idli|idly|tiffin/i.test(data.name)
+                        ? 'idli'
+                        : 'thali'
+            : undefined),
+        spiceOptions: data.spiceOptions,
+        addons: data.addons,
+        isActive: data.isActive ?? true,
+      },
+    });
+
+    if (data.storeStock > 0) {
+      await tx.stockTransaction.create({
+        data: {
+          itemId: item.id,
+          itemName: item.name,
+          type: 'OPENING',
+          quantityIn: data.storeStock,
+          quantityOut: 0,
+          balance: data.storeStock,
+          reference: `Opening Stock (${sku})`,
+        },
+      });
+    }
+
+    return item;
   });
 
   res.status(201).json(mapMasterItem(created));
@@ -165,21 +228,53 @@ menuRouter.patch('/items/:id', async (req, res) => {
     const saved = await tx.masterItem.update({
       where: { id },
       data: {
+        ...(body.sku !== undefined ? { sku: body.sku } : {}),
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
         ...(body.portionSummary !== undefined ? { portionSummary: body.portionSummary } : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
+        ...(body.batchCode !== undefined ? { batchCode: body.batchCode || null } : {}),
+        ...(body.hsnCode !== undefined ? { hsnCode: body.hsnCode || null } : {}),
+        ...(body.defaultSupplierId !== undefined ? { defaultSupplierId: body.defaultSupplierId || null } : {}),
         ...(body.prepMode !== undefined ? { prepMode: body.prepMode } : {}),
+        ...(body.uom !== undefined
+          ? {
+              purchaseUnit: body.uom.purchaseUnit,
+              issueUnit: body.uom.issueUnit,
+              sellUnit: body.uom.sellUnit ?? body.uom.issueUnit,
+              purchaseToIssueFactor: body.uom.purchaseToIssueFactor,
+            }
+          : {}),
         ...(body.storeStock !== undefined ? { storeStock: body.storeStock } : {}),
+        ...(body.minStock !== undefined ? { minStock: body.minStock } : {}),
+        ...(body.reorderLevel !== undefined ? { reorderLevel: body.reorderLevel } : {}),
         ...(body.counterStock !== undefined ? { counterStock: body.counterStock } : {}),
         ...(body.unitCost !== undefined ? { unitCost: body.unitCost } : {}),
+        ...(body.wholesaleRate !== undefined ? { wholesaleRate: body.wholesaleRate } : {}),
         ...(body.sellingPrice !== undefined ? { sellingPrice: body.sellingPrice } : {}),
+        ...(body.mrp !== undefined ? { mrp: body.mrp } : {}),
+        ...(body.gstPct !== undefined ? { gstPct: body.gstPct } : {}),
         ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl } : {}),
         ...(body.isBestseller !== undefined ? { isBestseller: body.isBestseller } : {}),
         ...(body.isVeg !== undefined ? { isVeg: body.isVeg } : {}),
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
       },
     });
+
+    if (body.storeStock !== undefined && body.storeStock !== existing.storeStock) {
+      const diff = Math.round((body.storeStock - existing.storeStock) * 100) / 100;
+      await tx.stockTransaction.create({
+        data: {
+          itemId: saved.id,
+          itemName: saved.name,
+          type: 'ADJUSTMENT',
+          quantityIn: diff > 0 ? diff : 0,
+          quantityOut: diff < 0 ? Math.abs(diff) : 0,
+          balance: saved.storeStock,
+          reference: 'Manual Stock Adjustment',
+        },
+      });
+    }
 
     if (
       body.isActive === undefined &&

@@ -15,6 +15,7 @@ const categorySchema = z.object({
 const unitSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(1),
+  shortCode: z.string().trim().optional(),
   baseUnit: z.string().trim().min(1),
   conversionFactor: z.number().positive().default(1),
   scope: z.enum(['ALL', 'MENU', 'KITCHEN', 'STORE']).default('ALL'),
@@ -35,8 +36,15 @@ const supplierSchema = z.object({
   name: z.string().trim().min(1),
   gstin: z.string().trim().optional().default(''),
   phone: z.string().trim().optional(),
+  email: z.string().trim().optional(),
   contactPerson: z.string().trim().optional(),
   address: z.string().trim().optional(),
+  state: z.string().trim().optional(),
+  openingBalance: z.number().optional().default(0),
+  openingBalanceType: z.enum(['Cr', 'Dr']).optional().default('Cr'),
+  accountNo: z.string().trim().optional(),
+  ifscCode: z.string().trim().optional(),
+  bankBranch: z.string().trim().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -114,6 +122,7 @@ mastersRouter.post('/units', async (req, res) => {
     data: {
       id,
       name: d.name,
+      shortCode: d.shortCode?.trim() || null,
       baseUnit: d.baseUnit,
       conversionFactor: d.conversionFactor,
       scope: d.scope,
@@ -235,8 +244,15 @@ mastersRouter.post('/suppliers', async (req, res) => {
       name: d.name,
       gstin: d.gstin.toUpperCase(),
       phone: d.phone || null,
+      email: d.email || null,
       contactPerson: d.contactPerson || null,
       address: d.address || null,
+      state: d.state || null,
+      openingBalance: d.openingBalance ?? 0,
+      openingBalanceType: d.openingBalanceType ?? 'Cr',
+      accountNo: d.accountNo || null,
+      ifscCode: d.ifscCode || null,
+      bankBranch: d.bankBranch || null,
       isActive: d.isActive ?? true,
     },
   });

@@ -77,6 +77,7 @@ export interface MasterCategory {
 export interface MasterUnit {
   id: string;
   name: string;
+  shortCode?: string;
   baseUnit: string;
   conversionFactor: number;
   scope: 'ALL' | 'MENU' | 'KITCHEN' | 'STORE';
@@ -97,8 +98,15 @@ export interface MasterSupplier {
   name: string;
   gstin: string;
   phone?: string;
+  email?: string;
   contactPerson?: string;
   address?: string;
+  state?: string;
+  openingBalance?: number;
+  openingBalanceType?: 'Cr' | 'Dr';
+  accountNo?: string;
+  ifscCode?: string;
+  bankBranch?: string;
   isActive: boolean;
 }
 
@@ -110,6 +118,9 @@ export interface MasterItem {
   portionSummary?: string;
   type: ItemType;
   category: string;
+  batchCode?: string;
+  hsnCode?: string;
+  defaultSupplierId?: string;
   prepMode?: 'LIVE_COUNTER' | 'CK_DISPATCHED';
   counterStall?: string;
   isBestseller?: boolean;
@@ -117,11 +128,14 @@ export interface MasterItem {
   isActive?: boolean;
   uom: UomConversion;
   storeStock: number;
+  minStock?: number;
   reorderLevel: number;
   counterStock?: number;
   counterMinThreshold?: number;
   unitCost: number;
+  wholesaleRate?: number;
   sellingPrice?: number;
+  mrp?: number;
   gstPct: number;
   prepTimeMins?: number;
   imageUrl?: string;
@@ -154,23 +168,39 @@ export interface RecipeBom {
 export interface PurchaseLineItem {
   itemId: string;
   itemName: string;
+  batchCode?: string;
   qty: number;
   unit: string;
   rate: number;
+  wRate?: number;
+  sRate?: number;
+  mrp?: number;
+  discPct?: number;
+  discAmt?: number;
   gstPct: number;
+  taxAmt?: number;
   total: number;
 }
 
 export interface PurchaseInvoice {
   id: string;
+  entryNo?: string;
   invoiceNo: string;
+  supplierInvoiceNo?: string;
+  invoiceDate?: string;
+  supplierId?: string;
   supplierName: string;
   supplierGstin: string;
   date: string;
   paymentMode: 'CREDIT' | 'CASH' | 'UPI';
   paymentStatus: 'PAID' | 'PENDING' | 'PARTIAL';
   subtotal: number;
+  discountPct?: number;
+  discount?: number;
+  transportCharge?: number;
+  wages?: number;
   gstAmount: number;
+  roundOff?: number;
   grandTotal: number;
   items: PurchaseLineItem[];
 }
@@ -178,6 +208,8 @@ export interface PurchaseInvoice {
 export interface BatchMaterialIssue {
   itemId: string;
   itemName: string;
+  materialCode?: string;
+  materialBatchCode?: string;
   unit: string;
   grossWeight: number;
   trimWastage: number;
@@ -185,9 +217,30 @@ export interface BatchMaterialIssue {
   cost: number;
 }
 
+export interface ProductionBatchOutcome {
+  id?: string;
+  itemId: string;
+  itemName: string;
+  unit: string;
+  plannedQty: number;
+  actualOutputQty: number;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'DISPATCHED';
+  completedAt?: string;
+}
+
+export interface ProductionOutcomeLog {
+  id?: string;
+  itemId: string;
+  itemName: string;
+  qty: number;
+  loggedAt: string;
+}
+
 export interface ProductionBatch {
   id: string;
   batchCode: string;
+  workName?: string;
+  productionDate?: string;
   targetItemId: string;
   targetItemName: string;
   plannedQty: number;
@@ -202,21 +255,49 @@ export interface ProductionBatch {
   startedAt: string;
   dispatchedAt?: string;
   counterName?: string;
+  notes?: string;
   issuedMaterials: BatchMaterialIssue[];
+  outcomes?: ProductionBatchOutcome[];
+  outcomeLogs?: ProductionOutcomeLog[];
+}
+
+export interface StockTransaction {
+  id: string;
+  date: string;
+  itemId: string;
+  itemName: string;
+  type:
+    | 'OPENING'
+    | 'PURCHASE'
+    | 'SALE'
+    | 'PURCHASE_RETURN'
+    | 'SALE_RETURN'
+    | 'PRODUCTION_IN'
+    | 'PRODUCTION_OUT'
+    | 'ADJUSTMENT';
+  quantityIn: number;
+  quantityOut: number;
+  balance: number;
+  reference?: string;
 }
 
 export interface PosOrderItem {
   itemId: string;
   name: string;
+  unit?: string;
   qty: number;
   price: number;
+  discPct?: number;
+  discAmt?: number;
   gstPct: number;
+  taxAmt?: number;
+  total?: number;
   isVeg: boolean;
   customizationNote?: string;
 }
 
 export type OrderStatus = 'PREPARING' | 'READY' | 'COLLECTED' | 'VOIDED';
-export type OrderChannel = 'TAKEAWAY' | 'SWIGGY' | 'ZOMATO' | 'ZAROZ';
+export type OrderChannel = 'TAKEAWAY' | 'SWIGGY' | 'ZOMATO' | 'ZAROZ' | 'DINE_IN' | 'SELF_SERVICE';
 
 export interface PosOrder {
   id: string;
@@ -227,12 +308,16 @@ export interface PosOrder {
   createdAt: string;
   elapsedMins: number;
   orderType: OrderChannel;
-  paymentMode: 'UPI' | 'CASH' | 'CARD';
+  rateType?: string;
+  paymentMode: 'UPI' | 'CASH' | 'CARD' | 'CREDIT';
   status: OrderStatus;
   cashierName: string;
   items: PosOrderItem[];
   subtotal: number;
+  discountPct?: number;
+  discount?: number;
   gstTotal: number;
+  roundOff?: number;
   grandTotal: number;
   voidReason?: string;
 }
@@ -287,7 +372,8 @@ export type ExpenseCategory =
   | 'Housekeeping'
   | 'Equipment Maintenance'
   | 'Rent'
-  | 'Petty Cash';
+  | 'Petty Cash'
+  | 'Others';
 
 export interface ExpenseVoucher {
   id: string;

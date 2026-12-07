@@ -12,7 +12,9 @@ import {
   PosOrderItem,
   ProductionBatch,
   PurchaseInvoice,
+  PurchaseLineItem,
   RecipeBom,
+  StockTransaction,
   UserRole,
 } from '../types/erp';
 
@@ -138,16 +140,53 @@ export function fetchCustomerOrdersApi(phone: string) {
 
 export function createOrderApi(payload: {
   orderType: OrderChannel;
-  paymentMode: 'UPI' | 'CASH' | 'CARD';
+  rateType?: string;
+  paymentMode: 'UPI' | 'CASH' | 'CARD' | 'CREDIT';
   tableNumber?: number;
   customerName?: string;
   customerPhone?: string;
   cashierName?: string;
+  discountPct?: number;
+  discount?: number;
+  roundOff?: number;
   items: PosOrderItem[];
 }) {
   return request<PosOrder>('/orders', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export function updateOrderApi(
+  orderId: string,
+  payload: {
+    orderType: OrderChannel;
+    rateType?: string;
+    paymentMode: 'UPI' | 'CASH' | 'CARD' | 'CREDIT';
+    tableNumber?: number;
+    customerName?: string;
+    customerPhone?: string;
+    cashierName?: string;
+    discountPct?: number;
+    discount?: number;
+    roundOff?: number;
+    items: PosOrderItem[];
+  }
+) {
+  return request<PosOrder>(`/orders/${encodeURIComponent(orderId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchNextOrderTokenApi() {
+  return request<{ tokenNo: string }>('/orders/next-invoice-no');
+}
+
+export function createPosCustomerApi(name: string, phone: string) {
+  return request<{ id: string; name: string; phone: string }>('/orders/customers', {
+    method: 'POST',
+    body: JSON.stringify({ name, phone }),
   });
 }
 
@@ -169,6 +208,15 @@ export function fetchCustomersApi() {
   return request<Array<{ id: string; name: string; phone: string }>>('/orders/customers');
 }
 
+export function fetchNextItemCodeApi(type: MasterItem['type']) {
+  return request<{ code: string }>(`/items/next-code?type=${encodeURIComponent(type)}`);
+}
+
+export function fetchStockTransactionsApi(itemId?: string) {
+  const qs = itemId ? `?itemId=${encodeURIComponent(itemId)}` : '';
+  return request<StockTransaction[]>(`/stock-transactions${qs}`);
+}
+
 export function createMasterItemApi(item: MasterItem) {
   return request<MasterItem>('/items', {
     method: 'POST',
@@ -179,14 +227,24 @@ export function createMasterItemApi(item: MasterItem) {
 export function updateMasterItemApi(
   itemId: string,
   patch: Partial<{
+    sku: string;
     name: string;
     description: string;
     portionSummary: string;
     category: string;
+    batchCode: string;
+    hsnCode: string;
+    defaultSupplierId: string;
+    uom: MasterItem['uom'];
     storeStock: number;
+    minStock: number;
+    reorderLevel: number;
     counterStock: number;
     unitCost: number;
+    wholesaleRate: number;
     sellingPrice: number;
+    mrp: number;
+    gstPct: number;
     imageUrl: string;
     isBestseller: boolean;
     isVeg: boolean;
@@ -218,11 +276,47 @@ export function deleteBomApi(bomId: string) {
   });
 }
 
-export function createProductionBatchApi(batch: ProductionBatch) {
+export function fetchNextBatchCodeApi() {
+  return request<{ batchCode: string }>('/production/next-batch-code');
+}
+
+export function createProductionBatchApi(batch: ProductionBatch & { finish?: boolean }) {
   return request<ProductionBatch>('/production/batches', {
     method: 'POST',
     body: JSON.stringify(batch),
   });
+}
+
+export function updateProductionBatchApi(
+  batchId: string,
+  patch: Partial<ProductionBatch> & { finish?: boolean }
+) {
+  return request<ProductionBatch>(`/production/batches/${encodeURIComponent(batchId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function updateBatchOutcomeApi(
+  batchId: string,
+  payload: { itemId: string; addedQty: number; finish?: boolean }
+) {
+  return request<ProductionBatch>(
+    `/production/batches/${encodeURIComponent(batchId)}/outcome-update`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function deleteProductionBatchApi(batchId: string) {
+  return request<{ deleted: boolean; id: string }>(
+    `/production/batches/${encodeURIComponent(batchId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
 }
 
 export function completeProductionBatchApi(batchId: string, actualOutputQty: number) {
@@ -238,11 +332,37 @@ export function dispatchBatchApi(batchId: string) {
   });
 }
 
+export function fetchNextPurchaseEntryNoApi() {
+  return request<{ entryNo: string }>('/procurement/next-entry-no');
+}
+
+export function fetchLatestPurchaseRateApi(itemId: string) {
+  return request<PurchaseLineItem | null>(
+    `/procurement/latest-rate/${encodeURIComponent(itemId)}`
+  );
+}
+
 export function createPurchaseApi(invoice: PurchaseInvoice) {
   return request<PurchaseInvoice>('/procurement/purchases', {
     method: 'POST',
     body: JSON.stringify(invoice),
   });
+}
+
+export function updatePurchaseApi(invoiceId: string, invoice: PurchaseInvoice) {
+  return request<PurchaseInvoice>(`/procurement/purchases/${encodeURIComponent(invoiceId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(invoice),
+  });
+}
+
+export function deletePurchaseApi(invoiceId: string) {
+  return request<{ deleted: boolean; id: string }>(
+    `/procurement/purchases/${encodeURIComponent(invoiceId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
 }
 
 export function markPurchasePaidApi(invoiceId: string) {
@@ -272,6 +392,19 @@ export function createExpenseApi(voucher: ExpenseVoucher) {
 export function approveExpenseApi(voucherId: string) {
   return request<ExpenseVoucher>(`/expenses/${encodeURIComponent(voucherId)}/approve`, {
     method: 'PATCH',
+  });
+}
+
+export function updateExpenseApi(voucherId: string, patch: Partial<ExpenseVoucher>) {
+  return request<ExpenseVoucher>(`/expenses/${encodeURIComponent(voucherId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteExpenseApi(voucherId: string) {
+  return request<{ deleted: boolean; id: string }>(`/expenses/${encodeURIComponent(voucherId)}`, {
+    method: 'DELETE',
   });
 }
 

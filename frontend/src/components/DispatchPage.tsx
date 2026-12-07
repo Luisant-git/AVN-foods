@@ -1,24 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  Clock,
-  Search,
-  Send,
+  // CheckCircle2,
+  // Clock,
+  // Search,
+  // Send,
   Truck,
-  X,
+  // X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { ProductionBatch } from '../types/erp';
+// import { ProductionBatch } from '../types/erp';
 import { DishArtwork } from './DishArtwork';
 
-type DispatchFilter = 'ALL' | ProductionBatch['status'];
+// type DispatchFilter = 'ALL' | ProductionBatch['status'];
 
 export const DispatchPage: React.FC = () => {
-  const { batches, items, dispatchBatchToCounter } = useErp();
+  const { batches, items /*, dispatchBatchToCounter */ } = useErp();
 
-  const [statusFilter, setStatusFilter] = useState<DispatchFilter>('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
+  // const [statusFilter, setStatusFilter] = useState<DispatchFilter>('ALL');
+  // const [searchQuery, setSearchQuery] = useState('');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
 
   const outletBaseItems = useMemo(
@@ -36,6 +36,7 @@ export const DispatchPage: React.FC = () => {
     return { readyCount, dispatchedCount, cookingCount, lowStockCount };
   }, [batches, outletBaseItems]);
 
+  /*
   const filteredBatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return batches.filter((b) => {
@@ -48,6 +49,7 @@ export const DispatchPage: React.FC = () => {
       );
     });
   }, [batches, statusFilter, searchQuery]);
+  */
 
   const visibleCounterItems = useMemo(
     () =>
@@ -176,7 +178,7 @@ export const DispatchPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Clean Batch Dispatch Table */}
+      {/* Clean Batch Dispatch Table (commented out per request)
       <div className="overflow-hidden rounded-none border border-[#E5E7EB] bg-white">
         <div className="flex flex-col gap-3 border-b border-[#E5E7EB] px-5 py-3.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -303,6 +305,8 @@ export const DispatchPage: React.FC = () => {
           </table>
         </div>
       </div>
+      */}
     </div>
   );
 };
+

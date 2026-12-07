@@ -17,7 +17,11 @@ bootstrapRouter.get('/', async (_req, res) => {
     prisma.recipeBom.findMany({ include: { ingredients: true }, orderBy: { id: 'asc' } }),
     prisma.posOrder.findMany({ include: { items: true }, orderBy: { createdAt: 'desc' } }),
     prisma.productionBatch.findMany({
-      include: { issuedMaterials: true },
+      include: {
+        issuedMaterials: true,
+        outcomes: true,
+        outcomeLogs: { orderBy: { createdAt: 'asc' } },
+      },
       orderBy: { createdAt: 'desc' },
     }),
     prisma.purchaseInvoice.findMany({ include: { items: true }, orderBy: { createdAt: 'desc' } }),

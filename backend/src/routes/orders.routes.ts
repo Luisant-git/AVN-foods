@@ -10,27 +10,39 @@ export const ordersRouter = Router();
 const orderItemSchema = z.object({
   itemId: z.string().min(1),
   name: z.string().min(1),
+  unit: z.string().optional(),
   qty: z.number().int().positive(),
   price: z.number().nonnegative(),
+  discPct: z.number().nonnegative().default(0),
+  discAmt: z.number().nonnegative().default(0),
   gstPct: z.number().nonnegative().default(5),
+  taxAmt: z.number().nonnegative().default(0),
+  total: z.number().nonnegative().optional(),
   isVeg: z.boolean().default(true),
   customizationNote: z.string().optional(),
 });
 
 const createOrderSchema = z.object({
-  orderType: z.enum(['TAKEAWAY', 'SWIGGY', 'ZOMATO', 'ZAROZ']),
-  paymentMode: z.enum(['UPI', 'CASH', 'CARD']),
+  orderType: z.enum(['TAKEAWAY', 'SWIGGY', 'ZOMATO', 'ZAROZ', 'DINE_IN', 'SELF_SERVICE']),
+  rateType: z.string().default('Retail Rate'),
+  paymentMode: z.enum(['UPI', 'CASH', 'CARD', 'CREDIT']),
   tableNumber: z.number().int().positive().optional(),
   customerName: z.string().trim().optional(),
   customerPhone: z.string().trim().optional(),
   cashierName: z.string().trim().optional(),
+  discountPct: z.number().nonnegative().default(0),
+  discount: z.number().nonnegative().default(0),
+  roundOff: z.number().default(0),
   items: z.array(orderItemSchema).min(1),
 });
 
 /** Lists orders / KOT queue, filterable by status or customer phone */
 ordersRouter.get('/', async (req, res) => {
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-  const phone = typeof req.query.phone === 'string' ? req.query.phone.replace(/\D/g, '').slice(-10) : undefined;
+  const phone =
+    typeof req.query.phone === 'string'
+      ? req.query.phone.replace(/\D/g, '').slice(-10)
+      : undefined;
 
   const validStatuses: OrderStatus[] = ['PREPARING', 'READY', 'COLLECTED', 'VOIDED'];
   const statusFilter = validStatuses.includes(status as OrderStatus)
@@ -49,6 +61,13 @@ ordersRouter.get('/', async (req, res) => {
   res.json(list.map(mapPosOrder));
 });
 
+/** Returns next token number preview */
+ordersRouter.get('/next-invoice-no', async (_req, res) => {
+  const seq = await prisma.orderSequence.findUnique({ where: { id: 1 } });
+  const next = (seq?.lastToken ?? 100) + 1;
+  res.json({ tokenNo: `T-${next}` });
+});
+
 /** Lists registered & repeat customers for outlet/production assignment dropdowns */
 ordersRouter.get('/customers', async (_req, res) => {
   const list = await prisma.customer.findMany({
@@ -56,6 +75,23 @@ ordersRouter.get('/customers', async (_req, res) => {
     select: { id: true, name: true, phone: true },
   });
   res.json(list);
+});
+
+/** Quick-creates or updates a customer from POS */
+ordersRouter.post('/customers', async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const phoneRaw = typeof req.body?.phone === 'string' ? req.body.phone.replace(/\D/g, '').slice(-10) : '';
+  if (!name || phoneRaw.length !== 10) {
+    res.status(400).json({ error: 'Customer name and valid 10-digit phone number are required' });
+    return;
+  }
+  const customer = await prisma.customer.upsert({
+    where: { phone: phoneRaw },
+    update: { name },
+    create: { name, phone: phoneRaw },
+    select: { id: true, name: true, phone: true },
+  });
+  res.status(201).json(customer);
 });
 
 /** Customer Tablet personal order history lookup */
@@ -75,6 +111,24 @@ ordersRouter.get('/customer/:phone', async (req, res) => {
   res.json(list.map(mapPosOrder));
 });
 
+function computeOrderTotals(payload: z.infer<typeof createOrderSchema>) {
+  const subtotal =
+    Math.round(
+      payload.items.reduce((sum, i) => sum + Math.max(0, i.price * i.qty - i.discAmt), 0) * 100
+    ) / 100;
+  const gstTotal =
+    Math.round(
+      payload.items.reduce((sum, i) => {
+        const lineSub = Math.max(0, i.price * i.qty - i.discAmt);
+        const lineTax = i.taxAmt > 0 ? i.taxAmt : (lineSub * i.gstPct) / 100;
+        return sum + lineTax;
+      }, 0) * 100
+    ) / 100;
+  const grandTotal =
+    Math.round((subtotal + gstTotal - payload.discount + payload.roundOff) * 100) / 100;
+  return { subtotal, gstTotal, grandTotal };
+}
+
 /** Places a Customer Tablet or Counter POS order, creates KOT ticket, and deducts counter stock */
 ordersRouter.post('/', async (req, res) => {
   const parsed = createOrderSchema.safeParse(req.body);
@@ -88,11 +142,7 @@ ordersRouter.post('/', async (req, res) => {
     ? payload.customerPhone.replace(/\D/g, '').slice(-10)
     : undefined;
 
-  const subtotal = payload.items.reduce((sum, i) => sum + i.price * i.qty, 0);
-  const gstTotal =
-    Math.round(payload.items.reduce((sum, i) => sum + (i.price * i.qty * i.gstPct) / 100, 0) * 100) /
-    100;
-  const grandTotal = Math.round((subtotal + gstTotal) * 100) / 100;
+  const { subtotal, gstTotal, grandTotal } = computeOrderTotals(payload);
 
   const created = await prisma.$transaction(async (tx) => {
     const seq = await tx.orderSequence.upsert({
@@ -123,24 +173,41 @@ ordersRouter.post('/', async (req, res) => {
         customerName: payload.customerName,
         customerPhone: cleanPhone,
         orderType: payload.orderType,
+        rateType: payload.rateType,
         paymentMode: payload.paymentMode,
         status: 'PREPARING',
         cashierName:
           payload.cashierName ??
           (payload.customerName ? `Self-Service (${payload.customerName})` : 'Counter POS'),
         subtotal,
+        discountPct: payload.discountPct,
+        discount: payload.discount,
         gstTotal,
+        roundOff: payload.roundOff,
         grandTotal,
         items: {
-          create: payload.items.map((item) => ({
-            itemId: item.itemId,
-            name: item.name,
-            qty: item.qty,
-            price: item.price,
-            gstPct: item.gstPct,
-            isVeg: item.isVeg,
-            customizationNote: item.customizationNote,
-          })),
+          create: payload.items.map((item) => {
+            const lineSub = Math.max(0, item.price * item.qty - item.discAmt);
+            const taxAmt =
+              item.taxAmt > 0
+                ? item.taxAmt
+                : Math.round(((lineSub * item.gstPct) / 100) * 100) / 100;
+            const total = item.total ?? Math.round((lineSub + taxAmt) * 100) / 100;
+            return {
+              itemId: item.itemId,
+              name: item.name,
+              unit: item.unit ?? null,
+              qty: item.qty,
+              price: item.price,
+              discPct: item.discPct,
+              discAmt: item.discAmt,
+              gstPct: item.gstPct,
+              taxAmt,
+              total,
+              isVeg: item.isVeg,
+              customizationNote: item.customizationNote,
+            };
+          }),
         },
       },
       include: { items: true },
@@ -156,6 +223,18 @@ ordersRouter.post('/', async (req, res) => {
         data: { counterStock: nextCounter },
       });
 
+      await tx.stockTransaction.create({
+        data: {
+          itemId: master.id,
+          itemName: master.name,
+          type: 'SALE',
+          quantityIn: 0,
+          quantityOut: line.qty,
+          balance: nextCounter,
+          reference: tokenNo,
+        },
+      });
+
       const bom = await tx.recipeBom.findUnique({
         where: { targetItemId: line.itemId },
         include: { ingredients: true },
@@ -168,18 +247,16 @@ ordersRouter.post('/', async (req, res) => {
           const usedQty = Math.round(ing.grossQty * ratio * 1000) / 1000;
           if (ingItem.type === 'SEMI_FINISHED') {
             const currentOutlet = ingItem.counterStock ?? ingItem.storeStock;
+            const nextOutlet = Math.max(0, Math.round((currentOutlet - usedQty) * 100) / 100);
             await tx.masterItem.update({
               where: { id: ingItem.id },
-              data: {
-                counterStock: Math.max(0, Math.round((currentOutlet - usedQty) * 100) / 100),
-              },
+              data: { counterStock: nextOutlet },
             });
           } else {
+            const nextStore = Math.max(0, Math.round((ingItem.storeStock - usedQty) * 100) / 100);
             await tx.masterItem.update({
               where: { id: ingItem.id },
-              data: {
-                storeStock: Math.max(0, Math.round((ingItem.storeStock - usedQty) * 100) / 100),
-              },
+              data: { storeStock: nextStore },
             });
           }
         }
@@ -192,6 +269,137 @@ ordersRouter.post('/', async (req, res) => {
   });
 
   res.status(201).json(mapPosOrder(created));
+});
+
+/** Edits an existing POS invoice (reverts previous stock & applies new stock like Pos-Suite360) */
+ordersRouter.patch('/:id', async (req, res) => {
+  const { id } = req.params;
+  const parsed = createOrderSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid order update payload', details: parsed.error.flatten() });
+    return;
+  }
+
+  const payload = parsed.data;
+  const { subtotal, gstTotal, grandTotal } = computeOrderTotals(payload);
+
+  const result = await prisma.$transaction(async (tx) => {
+    const existing = await tx.posOrder.findUnique({
+      where: { id },
+      include: { items: true },
+    });
+    if (!existing) return { error: 'NotFound' as const };
+    if (existing.status === 'VOIDED') return { error: 'Voided' as const };
+
+    // 1. Restore stock for old items
+    const reactivateMenuIds: string[] = [];
+    for (const line of existing.items) {
+      const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
+      if (!master) continue;
+      reactivateMenuIds.push(master.id);
+      const restored = Math.round(((master.counterStock ?? 0) + line.qty) * 100) / 100;
+      await tx.masterItem.update({
+        where: { id: master.id },
+        data: { counterStock: restored },
+      });
+      await tx.stockTransaction.create({
+        data: {
+          itemId: master.id,
+          itemName: master.name,
+          type: 'SALE_RETURN',
+          quantityIn: line.qty,
+          quantityOut: 0,
+          balance: restored,
+          reference: `Reverted ${existing.tokenNo} for Edit`,
+        },
+      });
+    }
+
+    await tx.posOrderItem.deleteMany({ where: { orderId: id } });
+
+    const cleanPhone = payload.customerPhone
+      ? payload.customerPhone.replace(/\D/g, '').slice(-10)
+      : undefined;
+
+    const updated = await tx.posOrder.update({
+      where: { id },
+      data: {
+        orderType: payload.orderType,
+        rateType: payload.rateType,
+        paymentMode: payload.paymentMode,
+        customerName: payload.customerName,
+        customerPhone: cleanPhone,
+        subtotal,
+        discountPct: payload.discountPct,
+        discount: payload.discount,
+        gstTotal,
+        roundOff: payload.roundOff,
+        grandTotal,
+        items: {
+          create: payload.items.map((item) => {
+            const lineSub = Math.max(0, item.price * item.qty - item.discAmt);
+            const taxAmt =
+              item.taxAmt > 0
+                ? item.taxAmt
+                : Math.round(((lineSub * item.gstPct) / 100) * 100) / 100;
+            const total = item.total ?? Math.round((lineSub + taxAmt) * 100) / 100;
+            return {
+              itemId: item.itemId,
+              name: item.name,
+              unit: item.unit ?? null,
+              qty: item.qty,
+              price: item.price,
+              discPct: item.discPct,
+              discAmt: item.discAmt,
+              gstPct: item.gstPct,
+              taxAmt,
+              total,
+              isVeg: item.isVeg,
+              customizationNote: item.customizationNote,
+            };
+          }),
+        },
+      },
+      include: { items: true },
+    });
+
+    for (const line of payload.items) {
+      const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
+      if (!master) continue;
+      const nextCounter = Math.max(0, (master.counterStock ?? master.storeStock) - line.qty);
+      await tx.masterItem.update({
+        where: { id: master.id },
+        data: { counterStock: nextCounter },
+      });
+      await tx.stockTransaction.create({
+        data: {
+          itemId: master.id,
+          itemName: master.name,
+          type: 'SALE',
+          quantityIn: 0,
+          quantityOut: line.qty,
+          balance: nextCounter,
+          reference: updated.tokenNo,
+        },
+      });
+    }
+
+    await syncStockActiveFlags(tx, {
+      deactivateZeroStock: true,
+      reactivateMenuIds,
+    });
+
+    return { order: updated };
+  });
+
+  if ('error' in result) {
+    res.status(result.error === 'NotFound' ? 404 : 400).json({
+      error: result.error === 'NotFound' ? 'Order not found' : 'Voided order cannot be edited',
+    });
+    return;
+  }
+
+  res.json(mapPosOrder(result.order));
 });
 
 const statusSchema = z.object({
@@ -267,11 +475,24 @@ ordersRouter.post('/:id/void', async (req, res) => {
       const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
       if (!master) continue;
       reactivateMenuIds.push(master.id);
+      const nextCounter = (master.counterStock ?? 0) + line.qty;
       await tx.masterItem.update({
         where: { id: master.id },
         data: {
-          counterStock: (master.counterStock ?? 0) + line.qty,
+          counterStock: nextCounter,
           storeStock: master.storeStock + line.qty,
+        },
+      });
+
+      await tx.stockTransaction.create({
+        data: {
+          itemId: master.id,
+          itemName: master.name,
+          type: 'SALE_RETURN',
+          quantityIn: line.qty,
+          quantityOut: 0,
+          balance: nextCounter,
+          reference: `Voided ${existing.tokenNo}`,
         },
       });
 
@@ -290,7 +511,8 @@ ordersRouter.post('/:id/void', async (req, res) => {
             await tx.masterItem.update({
               where: { id: ingItem.id },
               data: {
-                counterStock: Math.round(((ingItem.counterStock ?? ingItem.storeStock) + restoreQty) * 100) / 100,
+                counterStock:
+                  Math.round(((ingItem.counterStock ?? ingItem.storeStock) + restoreQty) * 100) / 100,
               },
             });
           } else {
@@ -321,4 +543,3 @@ ordersRouter.post('/:id/void', async (req, res) => {
 
   res.json(mapPosOrder(result.order));
 });
-
