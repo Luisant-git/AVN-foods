@@ -101,17 +101,7 @@ export const QUICK_EXTRAS = [
   { id: 'EXT-CHUTNEY', name: 'Extra Coconut Chutney Cup', shortLabel: '+1 Chutney', price: 15, isVeg: true, imageUrl: '/dishes/extra-chutney.jpg' },
 ];
 
-const DISH_EXTRA_MAP: Record<string, string[]> = {
-  'M-01': ['EXT-IDLI', 'EXT-GRAVY', 'EXT-CHUTNEY'],
-  'M-02': ['EXT-GHEE', 'EXT-GRAVY', 'EXT-CHUTNEY'],
-  'M-03': ['EXT-GRAVY', 'EXT-GHEE', 'EXT-CHUTNEY'],
-  'M-04': ['EXT-GRAVY', 'EXT-CHUTNEY'],
-  'M-05': ['EXT-GHEE', 'EXT-GRAVY', 'EXT-CHUTNEY'],
-  'M-06': ['EXT-GRAVY', 'EXT-GHEE', 'EXT-CHUTNEY'],
-  'M-07': ['EXT-GRAVY', 'EXT-GHEE'],
-};
-
-/** Returns relevant single extras matched to the exact dishes currently in the cart. */
+/** Returns Menu Master Extra / Side items when food dishes are in the cart. */
 export function getContextualExtras(cart: PosOrderItem[], menuItems: MasterItem[]) {
   const menuExtras = menuItems
     .filter((m) => /^\s*(extras?|sides?|add[- ]?ons?)\s*$/i.test(m.category) && m.isActive !== false)
@@ -123,29 +113,19 @@ export function getContextualExtras(cart: PosOrderItem[], menuItems: MasterItem[
       price: m.sellingPrice ?? 0,
       isVeg: Boolean(m.isVeg),
       imageUrl: m.imageUrl,
-      menuItem: m,
+      menuItem: m as MasterItem | undefined,
     }));
+
+  if (menuExtras.length === 0) return [];
 
   const foodIdsInCart = cart
     .map((line) => menuItems.find((m) => m.id === line.itemId))
     .filter((m): m is MasterItem => m !== undefined)
-    .filter((m) => m.category !== 'Beverages')
+    .filter((m) => m.category !== 'Beverages' && !/^\s*(extras?|sides?|add[- ]?ons?)\s*$/i.test(m.category))
     .map((m) => m.id);
 
   if (foodIdsInCart.length === 0) return [];
-  if (menuExtras.length > 0) return menuExtras;
-
-  const suggestedIds = new Set<string>();
-  for (const id of foodIdsInCart) {
-    const mapped = DISH_EXTRA_MAP[id] ?? ['EXT-GRAVY', 'EXT-CHUTNEY'];
-    for (const exId of mapped) {
-      suggestedIds.add(exId);
-    }
-  }
-
-  return QUICK_EXTRAS.filter((ex) => suggestedIds.has(ex.id))
-    .slice(0, 3)
-    .map((ex) => ({ ...ex, menuItem: undefined as MasterItem | undefined }));
+  return menuExtras;
 }
 
 const EXTRA_ARTWORK_MAP: Record<string, MasterItem['artworkKey']> = {

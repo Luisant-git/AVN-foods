@@ -25,9 +25,9 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import { getCartArtwork, getContextualExtras, QUICK_EXTRAS } from '../data/mockData';
+import { getCartArtwork, getContextualExtras } from '../data/mockData';
 import { useErp } from '../context/ErpContext';
-import { getAvailableExtraStock, getAvailableMenuStock, isExtrasCategory } from '../lib/inventory';
+import { getAvailableMenuStock, isExtrasCategory } from '../lib/inventory';
 import { fetchCustomerOrdersApi, sendCustomerOtpApi, setApiToken, verifyCustomerOtpApi } from '../lib/api';
 import { MasterItem, PosOrder, PosOrderItem } from '../types/erp';
 import { DishArtwork } from './DishArtwork';
@@ -58,6 +58,11 @@ export const CustomerTabletPage: React.FC = () => {
     [items]
   );
 
+  const menuExtras = useMemo(
+    () => menuItems.filter((i) => isExtrasCategory(i.category)),
+    [menuItems]
+  );
+
   const categories = useMemo(() => {
     const dynamicCats = Array.from(
       new Set(menuItems.map((i) => i.category).filter((c) => Boolean(c) && !isExtrasCategory(c)))
@@ -76,9 +81,9 @@ export const CustomerTabletPage: React.FC = () => {
       { id: 'ALL', label: 'All Menu', icon: UtensilsCrossed },
       ...(hasPopular ? [{ id: 'Popular', label: 'Popular', icon: Star }] : []),
       ...dynamicCats,
-      { id: 'Extras', label: 'Extras', icon: PlusCircle },
+      ...(menuExtras.length > 0 ? [{ id: 'Extras', label: 'Extras', icon: PlusCircle }] : []),
     ];
-  }, [menuItems]);
+  }, [menuItems, menuExtras.length]);
 
   // Customer OTP Sign-In state (shared across the 2 physical customer tablets)
   const [verifiedCustomer, setVerifiedCustomer] = useState<{ name: string; phone: string } | null>(
@@ -130,19 +135,6 @@ export const CustomerTabletPage: React.FC = () => {
     });
   }, [menuItems, selectedCategory, searchQuery]);
 
-  const menuExtras = useMemo(
-    () => menuItems.filter((i) => isExtrasCategory(i.category)),
-    [menuItems]
-  );
-
-  const filteredExtras = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return QUICK_EXTRAS.filter((ex) => {
-      if (q) return ex.name.toLowerCase().includes(q);
-      return true;
-    });
-  }, [searchQuery]);
-
   const filteredMenuExtras = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return menuExtras.filter((item) => {
@@ -161,9 +153,8 @@ export const CustomerTabletPage: React.FC = () => {
     imageUrl?: string;
     menuItem?: MasterItem;
   }) => {
-    const available = extra.menuItem
-      ? getAvailableMenuStock(extra.menuItem, items, boms)
-      : getAvailableExtraStock(extra.id, items);
+    if (!extra.menuItem) return;
+    const available = getAvailableMenuStock(extra.menuItem, items, boms);
     if (available <= 0) return;
     setCart((prev) => {
       const existing = prev.find((c) => c.itemId === extra.id);
@@ -647,88 +638,16 @@ export const CustomerTabletPage: React.FC = () => {
                   })}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
-                  {filteredExtras.map((extra) => {
-                    const available = getAvailableExtraStock(extra.id, items);
-                    const unavailable = available <= 0;
-                    const count = getItemCountInCart(extra.id);
-                    return (
-                      <div
-                        key={extra.id}
-                        onClick={() => !unavailable && addExtraToCart(extra)}
-                        className={`flex flex-col justify-between rounded-xl border p-4 transition ${
-                          unavailable
-                            ? 'cursor-not-allowed border-slate-200 bg-slate-100/90 text-slate-400'
-                            : 'cursor-pointer border-slate-200 bg-white hover:border-[#FF6B2B]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={`flex h-4 w-4 items-center justify-center rounded-xs border ${
-                              unavailable
-                                ? 'border-slate-300'
-                                : extra.isVeg
-                                  ? 'border-emerald-600'
-                                  : 'border-rose-600'
-                            }`}
-                          >
-                            <span
-                              className={`h-2 w-2 rounded-full ${
-                                unavailable
-                                  ? 'bg-slate-400'
-                                  : extra.isVeg
-                                    ? 'bg-emerald-600'
-                                    : 'bg-rose-600'
-                              }`}
-                            />
-                          </span>
-                          {unavailable ? (
-                            <span className="rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                              Out of Stock
-                            </span>
-                          ) : available <= 5 ? (
-                            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                              Only {available} left
-                            </span>
-                          ) : count > 0 ? (
-                            <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-extrabold text-[#FF6B2B]">
-                              {count} in tray
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className={`my-2 flex items-center justify-center ${unavailable ? 'grayscale opacity-50' : ''}`}>
-                          <DishArtwork
-                            artworkKey={getCartArtwork(extra.id, menuItems).artworkKey}
-                            imageUrl={extra.imageUrl}
-                            className="h-28 w-28"
-                          />
-                        </div>
-
-                        <div>
-                          <h3 className={`text-sm font-extrabold ${unavailable ? 'text-slate-500' : 'text-slate-900'}`}>
-                            {extra.name}
-                          </h3>
-                          <p className="mt-0.5 text-[11px] text-slate-400">
-                            Auto-deducts from live Kitchen / Store stock
-                          </p>
-                        </div>
-
-                        <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-3">
-                          <span className={`text-base font-black tabular-nums ${unavailable ? 'text-slate-400' : 'text-slate-900'}`}>
-                            ₹{extra.price}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={unavailable || count >= available}
-                            className="rounded-xl bg-[#FF6B2B] px-3.5 py-1.5 text-xs font-extrabold text-white disabled:bg-slate-200 disabled:text-slate-500"
-                          >
-                            {unavailable ? 'Out of Stock' : count > 0 ? `+ Add (${count})` : '+ Add'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center">
+                  <PlusCircle className="h-9 w-9 text-slate-300" />
+                  <p className="mt-2.5 text-sm font-extrabold text-slate-800">No matching extras found</p>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="mt-3 rounded-xl bg-[#FF6B2B] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#E5581C]"
+                  >
+                    Clear Search
+                  </button>
                 </div>
               )
             ) : filteredMenu.length === 0 ? (
@@ -982,7 +901,7 @@ export const CustomerTabletPage: React.FC = () => {
                     {contextualExtras.map((extra) => {
                       const available = extra.menuItem
                         ? getAvailableMenuStock(extra.menuItem, items, boms)
-                        : getAvailableExtraStock(extra.id, items);
+                        : 0;
                       const inCart = getItemCountInCart(extra.id);
                       return (
                         <button
