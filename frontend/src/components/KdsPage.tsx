@@ -379,9 +379,7 @@ export const KdsPage: React.FC = () => {
                           <span className="text-sm font-black text-slate-900 tabular-nums">
                             #{ord.tokenNo}
                           </span>
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-md py-0.5 pr-2 pl-1 text-[10px] font-extrabold uppercase ${typeStyle.badgeClass}`}
-                          >
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
                             <ChannelLogo channel={ord.orderType} size="sm" />
                             <span>{typeStyle.label}</span>
                           </span>

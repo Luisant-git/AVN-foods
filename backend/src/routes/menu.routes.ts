@@ -62,7 +62,9 @@ menuRouter.get('/menu', async (req, res) => {
       isActive: true,
       type: 'FINISHED_MENU',
       ...(vegOnly ? { isVeg: true } : {}),
-      ...(category && category !== 'Popular' && category !== 'Show All' ? { category } : {}),
+      ...(category && category !== 'Popular' && category !== 'Show All' && category !== 'ALL'
+        ? { category }
+        : {}),
       ...(category === 'Popular' ? { isBestseller: true } : {}),
       ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
     },
@@ -254,7 +256,7 @@ menuRouter.patch('/items/:id', async (req, res) => {
         ...(body.sellingPrice !== undefined ? { sellingPrice: body.sellingPrice } : {}),
         ...(body.mrp !== undefined ? { mrp: body.mrp } : {}),
         ...(body.gstPct !== undefined ? { gstPct: body.gstPct } : {}),
-        ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl } : {}),
+        ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl || null } : {}),
         ...(body.isBestseller !== undefined ? { isBestseller: body.isBestseller } : {}),
         ...(body.isVeg !== undefined ? { isVeg: body.isVeg } : {}),
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),

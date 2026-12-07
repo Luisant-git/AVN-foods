@@ -1,5 +1,19 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { MasterItem } from '../types/erp';
+
+const BACKEND_ORIGIN = (
+  import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+).replace(/\/api\/?$/, '');
+
+function normalizeMediaUrl(url?: string): string | undefined {
+  const trimmed = url?.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('/uploads/')) return `${BACKEND_ORIGIN}${trimmed}`;
+  if (/^http:\/\/(localhost|127\.0\.0\.1):5000\/uploads\//i.test(trimmed)) {
+    return trimmed.replace(/^http:\/\/(localhost|127\.0\.0\.1):5000/i, BACKEND_ORIGIN);
+  }
+  return trimmed;
+}
 
 interface DishArtworkProps {
   artworkKey?: MasterItem['artworkKey'];
@@ -73,9 +87,10 @@ export function inferArtworkKeyFromTitle(
 export function resolveItemImageSrc(
   item?: Pick<MasterItem, 'id' | 'sku' | 'name' | 'category' | 'type' | 'artworkKey' | 'imageUrl'>,
   artworkKey?: MasterItem['artworkKey'],
-  imageUrl?: string
+  imageUrl?: string,
+  ignoreUploadedUrl = false
 ): string {
-  const directUrl = imageUrl || item?.imageUrl;
+  const directUrl = ignoreUploadedUrl ? undefined : normalizeMediaUrl(imageUrl || item?.imageUrl);
   if (directUrl) return directUrl;
 
   if (item?.sku && SKU_IMAGE_MAP[item.sku]) {
@@ -129,7 +144,15 @@ export const DishArtwork: React.FC<DishArtworkProps> = ({
   item,
   className = 'h-24 w-24',
 }) => {
-  const src = resolveItemImageSrc(item, item ? item.artworkKey : artworkKey, imageUrl);
+  const primarySrc = resolveItemImageSrc(item, item ? item.artworkKey : artworkKey, imageUrl);
+  const fallbackSrc = resolveItemImageSrc(item, item ? item.artworkKey : artworkKey, undefined, true);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [primarySrc]);
+
+  const src = imgFailed ? fallbackSrc : primarySrc;
   const alt = item?.name ?? (artworkKey ? DISH_LABELS[artworkKey] : 'Menu item');
 
   return (
@@ -139,6 +162,9 @@ export const DishArtwork: React.FC<DishArtworkProps> = ({
         alt=""
         aria-label={alt}
         loading="lazy"
+        onError={() => {
+          if (!imgFailed && src !== fallbackSrc) setImgFailed(true);
+        }}
         className={`h-full w-full object-cover transition-transform duration-200 ${
           !src || src.startsWith('/dishes/')
             ? 'scale-[1.18] mix-blend-multiply group-hover:scale-[1.26]'

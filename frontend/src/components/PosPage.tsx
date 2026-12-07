@@ -6,7 +6,7 @@ import {
   Edit2,
   Eye,
   FileText,
-  Grid,
+  // Grid,
   LayoutGrid,
   Minus,
   Plus,
@@ -23,7 +23,7 @@ import {
 import { getCartArtwork, getContextualExtras, QUICK_EXTRAS } from '../data/mockData';
 import { useErp } from '../context/ErpContext';
 import { createPosCustomerApi, fetchCustomersApi, fetchNextOrderTokenApi } from '../lib/api';
-import { getAvailableMenuStock } from '../lib/inventory';
+import { getAvailableExtraStock, getAvailableMenuStock } from '../lib/inventory';
 import { MasterItem, OrderChannel, PosOrder, PosOrderItem } from '../types/erp';
 import { DishArtwork } from './DishArtwork';
 import { ChannelLogo, getChannelMeta, ORDER_CHANNELS, UpiAppCircleBadges } from './OrderChannelBadge';
@@ -181,6 +181,7 @@ export const PosPage: React.FC = () => {
     );
   };
 
+  /* Rate Type selector commented out per outlet request
   const handleRateTypeChange = (nextRateType: RateType) => {
     setRateType(nextRateType);
     setCart((prev) =>
@@ -192,6 +193,7 @@ export const PosPage: React.FC = () => {
       })
     );
   };
+  */
 
   const filteredMenu = useMemo(() => {
     return menuItems.filter((item) => {
@@ -514,6 +516,7 @@ export const PosPage: React.FC = () => {
               <LayoutGrid className="h-3.5 w-3.5" />
               Touch POS
             </button>
+            {/* Invoice Grid tab commented out per request
             <button
               type="button"
               onClick={() => setPosViewMode('GRID')}
@@ -526,6 +529,7 @@ export const PosPage: React.FC = () => {
               <Grid className="h-3.5 w-3.5" />
               Invoice Grid
             </button>
+            */}
             <button
               type="button"
               onClick={() => setPosViewMode('INVOICES')}
@@ -733,8 +737,8 @@ export const PosPage: React.FC = () => {
       ) : posViewMode === 'GRID' ? (
         <div className="space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-4">
           {/* POS-Suite360 POS.tsx Header Bar */}
-          <div className="grid grid-cols-1 gap-3 border-b border-slate-100 pb-4 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="lg:col-span-2">
+          <div className="grid grid-cols-1 gap-3 border-b border-slate-100 pb-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="sm:col-span-2 lg:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600">
                 Customer Name
               </label>
@@ -767,6 +771,7 @@ export const PosPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Rate Type commented out per outlet request
             <div>
               <label className="block text-[11px] font-bold text-slate-600">Rate Type</label>
               <select
@@ -779,6 +784,7 @@ export const PosPage: React.FC = () => {
                 <option value="MRP">MRP</option>
               </select>
             </div>
+            */}
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600">Channel</label>
@@ -805,7 +811,7 @@ export const PosPage: React.FC = () => {
                 <option value="UPI">UPI</option>
                 <option value="CASH">CASH</option>
                 <option value="CARD">CARD</option>
-                <option value="CREDIT">CREDIT (Due)</option>
+                {/* <option value="CREDIT">CREDIT (Due)</option> */}
               </select>
             </div>
           </div>
@@ -1154,8 +1160,7 @@ export const PosPage: React.FC = () => {
 
                   <div className={`my-2 flex justify-center ${unavailable ? 'grayscale opacity-50' : ''}`}>
                     <DishArtwork
-                      artworkKey={item.artworkKey}
-                      imageUrl={item.imageUrl}
+                      item={item}
                       className="h-24 w-24 sm:h-28 sm:w-28"
                     />
                   </div>
@@ -1265,7 +1270,7 @@ export const PosPage: React.FC = () => {
                   <ChannelLogo channel="TAKEAWAY" size="sm" />
                   <span>Counter Takeaway Parcel</span>
                 </button>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-3">
                   {ORDER_CHANNELS.slice(1).map((ch) => {
                     const active = orderType === ch.id;
                     return (
@@ -1273,15 +1278,17 @@ export const PosPage: React.FC = () => {
                         key={ch.id}
                         type="button"
                         onClick={() => handleChannelChange(ch.id)}
-                        className={`flex items-center justify-center gap-1 border px-1.5 py-1.5 text-[11px] font-bold transition ${
+                        className={`flex min-w-0 flex-row items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-bold transition min-[360px]:flex-col min-[360px]:justify-center min-[360px]:gap-0.5 min-[360px]:px-1.5 min-[360px]:py-1.5 2xl:flex-row 2xl:gap-1 ${
                           active
                             ? `${ch.borderColor} bg-slate-50 text-slate-900 ring-1 ring-inset ring-black/10`
                             : 'border-[#E5E7EB] bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
-                        <ChannelLogo channel={ch.id} size="sm" />
-                        <span className="truncate">{ch.label}</span>
-                        <span className={`text-[10px] font-extrabold ${ch.accentText}`}>
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <ChannelLogo channel={ch.id} size="sm" />
+                          <span>{ch.label}</span>
+                        </span>
+                        <span className={`text-[10px] font-extrabold whitespace-nowrap ${ch.accentText}`}>
                           +₹{ch.markupPerItem}
                         </span>
                       </button>
@@ -1329,6 +1336,7 @@ export const PosPage: React.FC = () => {
                       <div className="flex min-w-0 flex-1 items-center gap-2">
                         <div className="hidden h-9 w-9 shrink-0 overflow-hidden border border-[#E5E7EB] bg-white sm:block">
                           <DishArtwork
+                            item={menuItems.find((m) => m.id === line.itemId)}
                             {...getCartArtwork(line.itemId, menuItems)}
                             className="h-full w-full"
                           />
@@ -1405,44 +1413,54 @@ export const PosPage: React.FC = () => {
                     Suggested Extras (1 Pc / Cup)
                   </p>
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                    {contextualExtras.map((extra) => (
-                      <button
-                        key={extra.id}
-                        type="button"
-                        onClick={() =>
-                          setCart((prev) => {
-                            const existing = prev.find((c) => c.itemId === extra.id);
-                            if (existing) {
-                              return prev.map((c) =>
-                                c.itemId === extra.id ? { ...c, qty: c.qty + 1 } : c
-                              );
-                            }
-                            return [
-                              ...prev,
-                              {
-                                itemId: extra.id,
-                                name: extra.name,
-                                qty: 1,
-                                price: extra.price + channelMeta.markupPerItem,
-                                gstPct: 5,
-                                isVeg: extra.isVeg,
-                                customizationNote: 'Single Extra',
-                              },
-                            ];
-                          })
-                        }
-                        className="shrink-0 border border-[#E5E7EB] bg-[#FAFAFB] px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-[#FF6B2B] hover:text-[#FF6B2B]"
-                      >
-                        {extra.shortLabel} · ₹{extra.price}
-                      </button>
-                    ))}
+                    {contextualExtras.map((extra) => {
+                      const available = extra.menuItem
+                        ? getAvailableMenuStock(extra.menuItem, items, boms)
+                        : getAvailableExtraStock(extra.id, items);
+                      const inCart = cart.find((c) => c.itemId === extra.id)?.qty ?? 0;
+                      const outOfStock = available <= 0 || inCart >= available;
+                      return (
+                        <button
+                          key={extra.id}
+                          type="button"
+                          disabled={outOfStock}
+                          onClick={() =>
+                            setCart((prev) => {
+                              const existing = prev.find((c) => c.itemId === extra.id);
+                              if (existing) {
+                                if (existing.qty >= available) return prev;
+                                return prev.map((c) =>
+                                  c.itemId === extra.id ? { ...c, qty: c.qty + 1 } : c
+                                );
+                              }
+                              return [
+                                ...prev,
+                                {
+                                  itemId: extra.id,
+                                  name: extra.name,
+                                  qty: 1,
+                                  price: extra.price + channelMeta.markupPerItem,
+                                  gstPct: extra.menuItem?.gstPct ?? 5,
+                                  isVeg: extra.isVeg,
+                                  customizationNote: 'Single Extra',
+                                },
+                              ];
+                            })
+                          }
+                          className="shrink-0 border border-[#E5E7EB] bg-[#FAFAFB] px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-[#FF6B2B] hover:text-[#FF6B2B] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {extra.shortLabel} · ₹{extra.price}
+                          {available <= 0 ? ' (Out)' : ''}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {/* Customer & Rate Type compact bar */}
-              <div className="mb-2.5 grid grid-cols-2 gap-1.5 border-b border-slate-100 pb-2">
-                <div className="flex gap-1">
+              {/* Customer compact bar (Rate Type commented out per request) */}
+              <div className="mb-2.5 border-b border-slate-100 pb-2">
+                <div className="flex gap-1.5">
                   <select
                     value={customerName}
                     onChange={(e) => {
@@ -1451,7 +1469,7 @@ export const PosPage: React.FC = () => {
                       const found = customers.find((c) => c.name === name);
                       setCustomerPhone(found?.phone ?? '');
                     }}
-                    className="w-full truncate rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-800 focus:border-[#FF6B2B] focus:bg-white focus:outline-none"
+                    className="w-full truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-800 focus:border-[#FF6B2B] focus:bg-white focus:outline-none"
                   >
                     <option value="Walk-in Customer">Walk-in Customer</option>
                     {customers.map((c) => (
@@ -1463,12 +1481,13 @@ export const PosPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setQuickAddCustOpen(true)}
-                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-slate-600 hover:bg-slate-100"
+                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2 text-slate-600 hover:bg-slate-100"
                     title="Add Customer"
                   >
-                    <UserPlus className="h-3 w-3" />
+                    <UserPlus className="h-3.5 w-3.5" />
                   </button>
                 </div>
+                {/* Retail Rate dropdown commented out per outlet request
                 <select
                   value={rateType}
                   onChange={(e) => handleRateTypeChange(e.target.value as RateType)}
@@ -1478,6 +1497,7 @@ export const PosPage: React.FC = () => {
                   <option value="Wholesale Rate">Wholesale Rate</option>
                   <option value="MRP">MRP</option>
                 </select>
+                */}
               </div>
 
               {/* Totals Breakdown */}
@@ -1506,8 +1526,8 @@ export const PosPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Counter Payment Mode Pills (UPI, CASH, CARD, CREDIT) */}
-              <div className="mt-2.5 grid grid-cols-4 gap-1">
+              {/* Counter Payment Mode Pills (UPI, CASH, CARD) */}
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setPaymentMode('UPI')}
@@ -1544,6 +1564,7 @@ export const PosPage: React.FC = () => {
                   <CreditCard className="h-3.5 w-3.5" />
                   <span>CARD</span>
                 </button>
+                {/* CREDIT payment mode button commented out per outlet request
                 <button
                   type="button"
                   onClick={() => setPaymentMode('CREDIT')}
@@ -1555,6 +1576,7 @@ export const PosPage: React.FC = () => {
                 >
                   <span>CREDIT</span>
                 </button>
+                */}
               </div>
 
               {/* Bottom 4 Action Buttons */}

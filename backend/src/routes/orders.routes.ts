@@ -1,4 +1,4 @@
-import { OrderStatus } from '@prisma/client';
+import { OrderStatus, Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { mapPosOrder } from '../lib/mappers.js';
@@ -6,6 +6,84 @@ import { prisma } from '../lib/prisma.js';
 import { syncStockActiveFlags } from '../lib/stockAvailability.js';
 
 export const ordersRouter = Router();
+
+const EXTRA_STOCK_RULES: Record<
+  string,
+  { preferredItemId: string; keywords: string[]; qtyPerUnit: number }
+> = {
+  'EXT-IDLI': { preferredItemId: 'SF-01', keywords: ['mini idli', 'idli'], qtyPerUnit: 4 },
+  'EXT-GHEE': { preferredItemId: 'RM-05', keywords: ['cow ghee', 'ghee'], qtyPerUnit: 0.02 },
+  'EXT-GRAVY': { preferredItemId: 'SF-02', keywords: ['sambar', 'kurma', 'gravy'], qtyPerUnit: 0.15 },
+  'EXT-CHUTNEY': { preferredItemId: 'SF-03', keywords: ['coconut chutney', 'chutney'], qtyPerUnit: 0.08 },
+};
+
+async function applyExtraStockDelta(
+  tx: Prisma.TransactionClient,
+  extraId: string,
+  qty: number,
+  reference: string,
+  isRestore: boolean,
+  reactivatePrepIds?: string[]
+) {
+  const rule = EXTRA_STOCK_RULES[extraId];
+  if (!rule) return;
+
+  let src = await tx.masterItem.findUnique({ where: { id: rule.preferredItemId } });
+  if (!src) {
+    src = await tx.masterItem.findFirst({
+      where: {
+        type: { not: 'FINISHED_MENU' },
+        OR: rule.keywords.map((kw) => ({ name: { contains: kw, mode: 'insensitive' as const } })),
+      },
+    });
+  }
+  if (!src) return;
+
+  const deltaQty = Math.round(rule.qtyPerUnit * qty * 1000) / 1000;
+  if (deltaQty <= 0) return;
+
+  if (src.type === 'SEMI_FINISHED') {
+    const current = src.counterStock ?? src.storeStock;
+    const next = isRestore
+      ? Math.round((current + deltaQty) * 100) / 100
+      : Math.max(0, Math.round((current - deltaQty) * 100) / 100);
+    await tx.masterItem.update({
+      where: { id: src.id },
+      data: { counterStock: next },
+    });
+    if (isRestore) reactivatePrepIds?.push(src.id);
+    await tx.stockTransaction.create({
+      data: {
+        itemId: src.id,
+        itemName: src.name,
+        type: isRestore ? 'SALE_RETURN' : 'SALE',
+        quantityIn: isRestore ? deltaQty : 0,
+        quantityOut: isRestore ? 0 : deltaQty,
+        balance: next,
+        reference,
+      },
+    });
+  } else {
+    const next = isRestore
+      ? Math.round((src.storeStock + deltaQty) * 100) / 100
+      : Math.max(0, Math.round((src.storeStock - deltaQty) * 100) / 100);
+    await tx.masterItem.update({
+      where: { id: src.id },
+      data: { storeStock: next },
+    });
+    await tx.stockTransaction.create({
+      data: {
+        itemId: src.id,
+        itemName: src.name,
+        type: isRestore ? 'SALE_RETURN' : 'SALE',
+        quantityIn: isRestore ? deltaQty : 0,
+        quantityOut: isRestore ? 0 : deltaQty,
+        balance: next,
+        reference,
+      },
+    });
+  }
+}
 
 const orderItemSchema = z.object({
   itemId: z.string().min(1),
@@ -213,10 +291,13 @@ ordersRouter.post('/', async (req, res) => {
       include: { items: true },
     });
 
-    // Deduct counterStock for menu items AND deduct linked Central Kitchen bases / raw materials via BOM
+    // Deduct counterStock for menu items AND deduct linked Central Kitchen bases / raw materials via BOM (plus built-in Extras)
     for (const line of payload.items) {
       const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
-      if (!master) continue;
+      if (!master) {
+        await applyExtraStockDelta(tx, line.itemId, line.qty, tokenNo, false);
+        continue;
+      }
       const nextCounter = Math.max(0, (master.counterStock ?? master.storeStock) - line.qty);
       await tx.masterItem.update({
         where: { id: master.id },
@@ -293,9 +374,13 @@ ordersRouter.patch('/:id', async (req, res) => {
 
     // 1. Restore stock for old items
     const reactivateMenuIds: string[] = [];
+    const reactivatePrepIds: string[] = [];
     for (const line of existing.items) {
       const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
-      if (!master) continue;
+      if (!master) {
+        await applyExtraStockDelta(tx, line.itemId, line.qty, `Reverted ${existing.tokenNo} for Edit`, true, reactivatePrepIds);
+        continue;
+      }
       reactivateMenuIds.push(master.id);
       const restored = Math.round(((master.counterStock ?? 0) + line.qty) * 100) / 100;
       await tx.masterItem.update({
@@ -365,7 +450,10 @@ ordersRouter.patch('/:id', async (req, res) => {
 
     for (const line of payload.items) {
       const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
-      if (!master) continue;
+      if (!master) {
+        await applyExtraStockDelta(tx, line.itemId, line.qty, updated.tokenNo, false);
+        continue;
+      }
       const nextCounter = Math.max(0, (master.counterStock ?? master.storeStock) - line.qty);
       await tx.masterItem.update({
         where: { id: master.id },
@@ -387,6 +475,7 @@ ordersRouter.patch('/:id', async (req, res) => {
     await syncStockActiveFlags(tx, {
       deactivateZeroStock: true,
       reactivateMenuIds,
+      reactivatePrepIds,
     });
 
     return { order: updated };
@@ -473,7 +562,10 @@ ordersRouter.post('/:id/void', async (req, res) => {
     const reactivatePrepIds: string[] = [];
     for (const line of existing.items) {
       const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
-      if (!master) continue;
+      if (!master) {
+        await applyExtraStockDelta(tx, line.itemId, line.qty, `Voided ${existing.tokenNo}`, true, reactivatePrepIds);
+        continue;
+      }
       reactivateMenuIds.push(master.id);
       const nextCounter = (master.counterStock ?? 0) + line.qty;
       await tx.masterItem.update({

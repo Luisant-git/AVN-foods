@@ -1199,6 +1199,7 @@ async function main() {
         { id: 'CAT-M1', name: 'Individual Foods', scope: 'MENU', description: 'Single Pure Veg dishes packed for Takeaway & Online Delivery' },
         { id: 'CAT-M2', name: 'Combos', scope: 'MENU', description: 'Complete Pure Veg combo boxes & thali meal parcels' },
         { id: 'CAT-M3', name: 'Beverages', scope: 'MENU', description: 'Thermal-flask coffee & sealed chilled cooler bottles' },
+        { id: 'CAT-M4', name: 'Extras', scope: 'MENU', description: 'Single portion add-ons, extra idlis, chutney, sambar & ghee cups' },
         { id: 'CAT-K1', name: 'Steamed Tiffin', scope: 'KITCHEN', description: 'Steamed mini idlis & tiffin trays' },
         { id: 'CAT-K2', name: 'Bulk Tiffin', scope: 'KITCHEN', description: 'Ven pongal & khichdi thermal vessels' },
         { id: 'CAT-K3', name: 'Bulk Meals', scope: 'KITCHEN', description: 'Pure Veg rice, rasam & daily poriyal meal vessels' },

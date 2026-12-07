@@ -197,7 +197,7 @@ export const OverviewPage: React.FC = () => {
                   >
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-14 overflow-hidden rounded-xl border border-slate-100">
-                        <DishArtwork artworkKey={item.artworkKey} className="h-full w-full" />
+                        <DishArtwork item={item} className="h-full w-full" />
                       </div>
                       <div>
                         <p className="text-xs font-bold text-slate-800">{item.name}</p>

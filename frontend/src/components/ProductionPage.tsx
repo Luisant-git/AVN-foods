@@ -1136,8 +1136,7 @@ export const ProductionPage: React.FC = () => {
                     >
                       <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-slate-100">
                         <DishArtwork
-                          artworkKey={item.artworkKey}
-                          imageUrl={item.imageUrl}
+                          item={item}
                           className="h-full w-full"
                         />
                       </div>

@@ -12,6 +12,7 @@ import {
   Plus,
   Scale,
   Search,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -64,6 +65,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
   const [editDefaultSupplierId, setEditDefaultSupplierId] = useState('');
   const [editCategory, setEditCategory] = useState('');
   const [editIsActive, setEditIsActive] = useState(true);
+  const [editImageUrl, setEditImageUrl] = useState('');
 
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -1462,7 +1464,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
             </div>
           </div>
 
-          {/* Right Column: Summary & (for Menu/Kitchen) Image Upload & Preview Card */}
+          {/* Right Column: Summary & (for Menu only) Image Upload & Preview Card */}
           <div className="space-y-5">
             <div className="overflow-hidden rounded-none border border-[#E5E7EB] bg-white text-xs">
               <div className="border-b border-[#E5E7EB] bg-[#F9FAFB] px-5 py-3">
@@ -1471,11 +1473,12 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     ? 'Item Summary & Save'
                     : mode === 'MENU'
                       ? 'Dish Photo & Preview'
-                      : 'Item Image & Preview'}
+                      : 'Prepared Item Summary & Save'}
                 </h3>
               </div>
               <div className="space-y-4 p-5">
-                {mode !== 'ITEMS' && (
+                {/* Item Image & Preview commented out for Kitchen Prep (shown on Menu Master only) */}
+                {mode === 'MENU' && (
                   imageUrl ? (
                     <div className="space-y-3">
                       <div className="aspect-square w-full overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -2094,35 +2097,60 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                           : `${item.storeStock} ${item.uom.issueUnit}`}
                     </td>
                     <td className="py-3 text-center">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isActive}
-                        onClick={() => void updateMasterItem(item.id, { isActive: !isActive })}
-                        title={
-                          isActive
-                            ? 'Active: visible on Customer Tablets & Counter POS. Click to hide.'
-                            : 'Inactive: hidden from Customer Tablets & Counter POS. Click to show.'
-                        }
-                        className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
-                          isActive
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-200'
-                        }`}
-                      >
-                        <span
-                          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
-                            isActive ? 'bg-emerald-500' : 'bg-slate-300'
+                      <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isActive}
+                          onClick={() => void updateMasterItem(item.id, { isActive: !isActive })}
+                          title={
+                            isActive
+                              ? 'Active: visible on Customer Tablets & Counter POS. Click to hide.'
+                              : 'Inactive: hidden from Customer Tablets & Counter POS. Click to show.'
+                          }
+                          className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                            isActive
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-200'
                           }`}
                         >
                           <span
-                            className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
-                              isActive ? 'translate-x-3.5' : 'translate-x-0.5'
+                            className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                              isActive ? 'bg-emerald-500' : 'bg-slate-300'
                             }`}
-                          />
-                        </span>
-                        <span>{isActive ? 'Active' : 'Inactive'}</span>
-                      </button>
+                          >
+                            <span
+                              className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                                isActive ? 'translate-x-3.5' : 'translate-x-0.5'
+                              }`}
+                            />
+                          </span>
+                          <span>{isActive ? 'Active' : 'Inactive'}</span>
+                        </button>
+                        {mode === 'MENU' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateMasterItem(item.id, { isBestseller: !item.isBestseller })
+                            }
+                            title={
+                              item.isBestseller
+                                ? 'Featured in Customer Tablet Popular tab. Click to remove.'
+                                : 'Mark as Popular on Customer Tablet.'
+                            }
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold transition ${
+                              item.isBestseller
+                                ? 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                                : 'border-slate-200 bg-white text-slate-400 hover:border-amber-200 hover:text-amber-600'
+                            }`}
+                          >
+                            <Star
+                              className={`h-3 w-3 ${item.isBestseller ? 'fill-amber-400 text-amber-500' : ''}`}
+                            />
+                            <span>Popular</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -2148,6 +2176,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                             setEditDefaultSupplierId(item.defaultSupplierId ?? '');
                             setEditCategory(item.category);
                             setEditIsActive(item.isActive !== false);
+                            setEditImageUrl(item.imageUrl ?? '');
                           }}
                           title="Edit Price, Stock & Status"
                           className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
@@ -2738,6 +2767,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                   setEditDefaultSupplierId(target.defaultSupplierId ?? '');
                   setEditCategory(target.category);
                   setEditIsActive(target.isActive !== false);
+                  setEditImageUrl(target.imageUrl ?? '');
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF5A1F] px-4 py-2 text-xs font-bold text-white hover:bg-[#E54D16]"
               >
@@ -2771,7 +2801,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 category: editCategory,
                 isActive: editIsActive,
                 ...(editingItem.type === 'FINISHED_MENU' || editingItem.type === 'SEMI_FINISHED'
-                  ? { sellingPrice: editPrice }
+                  ? { sellingPrice: editPrice, imageUrl: editImageUrl }
                   : {}),
                 ...(editingItem.type === 'FINISHED_MENU'
                   ? { counterStock: editCounterStock }
@@ -2946,6 +2976,62 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                   />
                 </div>
               </div>
+
+              {(editingItem.type === 'FINISHED_MENU' || editingItem.type === 'SEMI_FINISHED') && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                        <DishArtwork
+                          item={{ ...editingItem, imageUrl: editImageUrl || undefined }}
+                          className="h-full w-full"
+                        />
+                      </div>
+                      <div>
+                        <p className="font-bold text-slate-800">Dish Photo</p>
+                        <p className="text-[10px] text-slate-500">
+                          {editImageUrl ? 'Custom photo uploaded' : 'Using auto-matched dish artwork'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-[#FF5A1F] hover:text-[#FF5A1F]">
+                        <span>{editImageUrl ? 'Change' : 'Upload'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(ev) => {
+                            const file = ev.target.files?.[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = async () => {
+                              if (typeof reader.result !== 'string') return;
+                              const dataUrl = reader.result;
+                              try {
+                                const uploaded = await uploadImageApi(file.name, dataUrl);
+                                setEditImageUrl(uploaded.url);
+                              } catch {
+                                setEditImageUrl(dataUrl);
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                        />
+                      </label>
+                      {editImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setEditImageUrl('')}
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-100"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
                 <div>

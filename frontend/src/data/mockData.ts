@@ -113,6 +113,19 @@ const DISH_EXTRA_MAP: Record<string, string[]> = {
 
 /** Returns relevant single extras matched to the exact dishes currently in the cart. */
 export function getContextualExtras(cart: PosOrderItem[], menuItems: MasterItem[]) {
+  const menuExtras = menuItems
+    .filter((m) => /^\s*(extras?|sides?|add[- ]?ons?)\s*$/i.test(m.category) && m.isActive !== false)
+    .slice(0, 4)
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      shortLabel: `+ ${m.name}`,
+      price: m.sellingPrice ?? 0,
+      isVeg: Boolean(m.isVeg),
+      imageUrl: m.imageUrl,
+      menuItem: m,
+    }));
+
   const foodIdsInCart = cart
     .map((line) => menuItems.find((m) => m.id === line.itemId))
     .filter((m): m is MasterItem => m !== undefined)
@@ -120,6 +133,7 @@ export function getContextualExtras(cart: PosOrderItem[], menuItems: MasterItem[
     .map((m) => m.id);
 
   if (foodIdsInCart.length === 0) return [];
+  if (menuExtras.length > 0) return menuExtras;
 
   const suggestedIds = new Set<string>();
   for (const id of foodIdsInCart) {
@@ -129,7 +143,9 @@ export function getContextualExtras(cart: PosOrderItem[], menuItems: MasterItem[
     }
   }
 
-  return QUICK_EXTRAS.filter((ex) => suggestedIds.has(ex.id)).slice(0, 3);
+  return QUICK_EXTRAS.filter((ex) => suggestedIds.has(ex.id))
+    .slice(0, 3)
+    .map((ex) => ({ ...ex, menuItem: undefined as MasterItem | undefined }));
 }
 
 const EXTRA_ARTWORK_MAP: Record<string, MasterItem['artworkKey']> = {
