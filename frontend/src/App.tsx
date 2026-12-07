@@ -97,6 +97,8 @@ const ErpRouter: React.FC = () => {
         return <CategoryUnitGstPage mode="UNITS" />;
       case 'gst-master':
         return <CategoryUnitGstPage mode="GST" />;
+      case 'supplier-master':
+        return <CategoryUnitGstPage mode="SUPPLIERS" />;
       case 'procurement':
         return <ProcurementPage />;
       case 'inventory':

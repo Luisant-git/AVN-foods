@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Percent, Plus, Scale, Search, Tag, Trash2, X } from 'lucide-react';
+import { Building2, Percent, Plus, Scale, Search, Tag, Trash2, X } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { MasterCategory, MasterGstSlab, MasterUnit } from '../types/erp';
 
-type MasterConfigTab = 'CATEGORIES' | 'UNITS' | 'GST';
+type MasterConfigTab = 'CATEGORIES' | 'UNITS' | 'GST' | 'SUPPLIERS';
 
 const SCOPE_LABELS: Record<MasterCategory['scope'], { label: string; badge: string }> = {
   MENU: { label: 'Menu Dish', badge: 'bg-orange-50 text-orange-700 border-orange-200' },
@@ -15,7 +15,7 @@ const SCOPE_LABELS: Record<MasterCategory['scope'], { label: string; badge: stri
 const UNIT_SCOPE_LABELS: Record<MasterUnit['scope'], string> = {
   ALL: 'All Modules',
   MENU: 'Menu Serving Unit',
-  KITCHEN: 'Central Kitchen Batch',
+  KITCHEN: 'Central Kitchen Batches',
   STORE: 'Store / Purchase Pack',
 };
 
@@ -33,6 +33,7 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
     categories,
     units,
     gstSlabs,
+    suppliers,
     addMasterCategory,
     toggleMasterCategory,
     deleteMasterCategory,
@@ -42,6 +43,9 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
     addGstSlab,
     toggleGstSlab,
     deleteGstSlab,
+    addMasterSupplier,
+    toggleMasterSupplier,
+    deleteMasterSupplier,
   } = useErp();
 
   const activeTab = mode;
@@ -66,6 +70,13 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
   const [gstRate, setGstRate] = useState(5);
   const [hsnCode, setHsnCode] = useState('');
   const [gstAppliesTo, setGstAppliesTo] = useState<MasterGstSlab['appliesTo']>('MENU');
+
+  // Supplier Form
+  const [supName, setSupName] = useState('');
+  const [supGstin, setSupGstin] = useState('');
+  const [supContactPerson, setSupContactPerson] = useState('');
+  const [supPhone, setSupPhone] = useState('');
+  const [supAddress, setSupAddress] = useState('');
 
   const query = searchQuery.trim().toLowerCase();
 
@@ -109,6 +120,20 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
     [gstSlabs, query]
   );
 
+  const filteredSuppliers = useMemo(
+    () =>
+      suppliers.filter((s) => {
+        if (!query) return true;
+        return (
+          s.name.toLowerCase().includes(query) ||
+          s.gstin.toLowerCase().includes(query) ||
+          (s.phone ?? '').toLowerCase().includes(query) ||
+          (s.contactPerson ?? '').toLowerCase().includes(query)
+        );
+      }),
+    [suppliers, query]
+  );
+
   const openAdd = () => {
     setFormError('');
     setCatName('');
@@ -119,6 +144,11 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
     setGstLabel('');
     setGstRate(5);
     setHsnCode('');
+    setSupName('');
+    setSupGstin('');
+    setSupContactPerson('');
+    setSupPhone('');
+    setSupAddress('');
     setShowAddModal(true);
   };
 
@@ -165,6 +195,27 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
       return;
     }
 
+    if (activeTab === 'SUPPLIERS') {
+      if (!supName.trim()) {
+        setFormError('Enter a supplier / vendor name.');
+        return;
+      }
+      const res = await addMasterSupplier({
+        name: supName.trim(),
+        gstin: supGstin.trim().toUpperCase(),
+        contactPerson: supContactPerson.trim() || undefined,
+        phone: supPhone.trim() || undefined,
+        address: supAddress.trim() || undefined,
+        isActive: true,
+      });
+      if (!res.ok) {
+        setFormError(res.error ?? 'Could not save supplier.');
+        return;
+      }
+      setShowAddModal(false);
+      return;
+    }
+
     if (!gstLabel.trim()) {
       setFormError('Enter a descriptive GST slab label.');
       return;
@@ -199,6 +250,11 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
                 <Scale className="h-4 w-4 text-[#FF5A1F]" />
                 Unit Master
               </>
+            ) : activeTab === 'SUPPLIERS' ? (
+              <>
+                <Building2 className="h-4 w-4 text-[#FF5A1F]" />
+                Supplier Master
+              </>
             ) : (
               <>
                 <Percent className="h-4 w-4 text-[#FF5A1F]" />
@@ -211,7 +267,9 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
               ? 'Manage Menu, Central Kitchen, Raw Material & Packaging categories used across item dropdowns.'
               : activeTab === 'UNITS'
                 ? 'Manage container sizes, batch weights & serving units used in dropdowns across the ERP.'
-                : 'Manage GST tax percentages and HSN/SAC codes used in item entry & procurement billing.'}
+                : activeTab === 'SUPPLIERS'
+                  ? 'Manage verified vendors, GSTINs & contact details used in Purchase Entry & GRN.'
+                  : 'Manage GST tax percentages and HSN/SAC codes used in item entry & procurement billing.'}
           </p>
         </div>
 
@@ -225,7 +283,9 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
             ? 'Add Category'
             : activeTab === 'UNITS'
               ? 'Add Unit'
-              : 'Add GST Slab'}
+              : activeTab === 'SUPPLIERS'
+                ? 'Add Supplier'
+                : 'Add GST Slab'}
         </button>
       </div>
 
@@ -259,7 +319,7 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
           <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Units</p>
             <p className="mt-1 text-2xl font-black text-slate-900 tabular-nums">{units.length}</p>
-            <p className="mt-0.5 text-[11px] text-slate-500">Packs, vessels, trays &amp; serve units</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Packs, batches, trays &amp; serve units</p>
           </div>
           <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Units</p>
@@ -269,11 +329,35 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
             <p className="mt-0.5 text-[11px] text-slate-500">Ready in dropdown pickers</p>
           </div>
           <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">CK Batch Vessels</p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">CK Batches</p>
             <p className="mt-1 text-2xl font-black text-slate-900 tabular-nums">
               {units.filter((u) => u.scope === 'KITCHEN').length}
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">Trays, handis, flasks &amp; vessels</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Trays, handis, flasks &amp; batches</p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'SUPPLIERS' && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Suppliers</p>
+            <p className="mt-1 text-2xl font-black text-slate-900 tabular-nums">{suppliers.length}</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Vendors registered in master</p>
+          </div>
+          <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Vendors</p>
+            <p className="mt-1 text-2xl font-black text-emerald-700 tabular-nums">
+              {suppliers.filter((s) => s.isActive).length}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Available in Purchase / GRN dropdown</p>
+          </div>
+          <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">GSTIN Registered</p>
+            <p className="mt-1 text-2xl font-black text-slate-900 tabular-nums">
+              {suppliers.filter((s) => s.gstin.trim().length > 0).length}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Vendors with tax ID on file</p>
           </div>
         </div>
       )}
@@ -334,7 +418,9 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
             <p className="text-xs font-bold text-slate-600">
               {activeTab === 'UNITS'
                 ? 'Standard pack-to-issue conversion ratios and serving units'
-                : 'GST tax percentages & HSN/SAC codes for POS billing and GRN'}
+                : activeTab === 'SUPPLIERS'
+                  ? 'Registered vendors, GSTINs & contact details for GRN procurement'
+                  : 'GST tax percentages & HSN/SAC codes for POS billing and GRN'}
             </p>
           )}
 
@@ -486,6 +572,78 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
           </div>
         )}
 
+        {/* Suppliers Table */}
+        {activeTab === 'SUPPLIERS' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <th className="pb-3">Supplier Name</th>
+                  <th className="pb-3">GSTIN</th>
+                  <th className="pb-3">Contact</th>
+                  <th className="pb-3 text-center">Status</th>
+                  <th className="pb-3 text-right">Delete</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredSuppliers.map((sup) => (
+                  <tr key={sup.id} className={sup.isActive ? 'hover:bg-slate-50/70' : 'opacity-60'}>
+                    <td className="py-3">
+                      <p className="font-bold text-slate-900">{sup.name}</p>
+                      {sup.address && <p className="mt-0.5 text-[11px] text-slate-500">{sup.address}</p>}
+                    </td>
+                    <td className="py-3 font-mono text-[11px] font-semibold text-slate-700">
+                      {sup.gstin || 'Unregistered'}
+                    </td>
+                    <td className="py-3 text-slate-600">
+                      {sup.contactPerson || sup.phone ? (
+                        <div>
+                          {sup.contactPerson && <p className="font-semibold text-slate-800">{sup.contactPerson}</p>}
+                          {sup.phone && <p className="font-mono text-[11px] text-slate-500">{sup.phone}</p>}
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => void toggleMasterSupplier(sup.id, !sup.isActive)}
+                        className={`rounded-full px-3 py-1 text-[10px] font-bold transition ${
+                          sup.isActive
+                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                        }`}
+                      >
+                        {sup.isActive ? 'Active' : 'Inactive'}
+                      </button>
+                    </td>
+                    <td className="py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void deleteMasterSupplier(sup.id)}
+                        className="rounded-lg border border-slate-200 p-1.5 text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                        title="Delete Supplier"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {filteredSuppliers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-xs text-slate-400">
+                      {suppliers.length === 0
+                        ? 'No suppliers in Supplier Master yet. Click "Add Supplier" to create one.'
+                        : 'No suppliers match your search.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {/* GST Slabs Table */}
         {activeTab === 'GST' && (
           <div className="overflow-x-auto">
@@ -571,7 +729,9 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
                   ? 'Add New Category'
                   : activeTab === 'UNITS'
                     ? 'Add New Unit / Pack Conversion'
-                    : 'Add New GST Slab'}
+                    : activeTab === 'SUPPLIERS'
+                      ? 'Add New Supplier'
+                      : 'Add New GST Slab'}
               </h3>
               <button
                 type="button"
@@ -677,11 +837,66 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
                       onChange={(e) => setUnitScope(e.target.value as MasterUnit['scope'])}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                     >
-                      <option value="KITCHEN">Central Kitchen Batch Vessel</option>
+                      <option value="KITCHEN">Central Kitchen Batches</option>
                       <option value="STORE">Store Purchase Pack</option>
                       <option value="MENU">Menu Serving Unit</option>
                       <option value="ALL">All Modules</option>
                     </select>
+                  </div>
+                </>
+              )}
+
+              {activeTab === 'SUPPLIERS' && (
+                <>
+                  <div>
+                    <label className="block font-bold text-slate-700">
+                      Supplier / Vendor Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      required
+                      value={supName}
+                      onChange={(e) => setSupName(e.target.value)}
+                      placeholder="e.g., Kaveri Agro & Grains Pvt Ltd"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-medium focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700">GSTIN (optional)</label>
+                    <input
+                      value={supGstin}
+                      onChange={(e) => setSupGstin(e.target.value.toUpperCase())}
+                      placeholder="e.g., 33AAACK4821M1Z5"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono font-semibold uppercase focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700">Contact Person</label>
+                      <input
+                        value={supContactPerson}
+                        onChange={(e) => setSupContactPerson(e.target.value)}
+                        placeholder="e.g., Karthik"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-medium focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700">Phone</label>
+                      <input
+                        value={supPhone}
+                        onChange={(e) => setSupPhone(e.target.value)}
+                        placeholder="e.g., 9876543210"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono font-medium focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700">Address (optional)</label>
+                    <input
+                      value={supAddress}
+                      onChange={(e) => setSupAddress(e.target.value)}
+                      placeholder="e.g., Koyambedu Market, Chennai"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-medium focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                    />
                   </div>
                 </>
               )}

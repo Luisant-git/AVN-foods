@@ -30,15 +30,26 @@ const gstSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-/** Returns all Categories, Units & GST Slabs configured under Store & Masters */
+const supplierSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(1),
+  gstin: z.string().trim().optional().default(''),
+  phone: z.string().trim().optional(),
+  contactPerson: z.string().trim().optional(),
+  address: z.string().trim().optional(),
+  isActive: z.boolean().optional(),
+});
+
+/** Returns all Categories, Units, GST Slabs & Suppliers configured under Store & Masters */
 mastersRouter.get('/config', async (_req, res) => {
-  const [categories, units, gstSlabs] = await Promise.all([
+  const [categories, units, gstSlabs, suppliers] = await Promise.all([
     prisma.masterCategory.findMany({ orderBy: [{ scope: 'asc' }, { name: 'asc' }] }),
     prisma.masterUnit.findMany({ orderBy: [{ scope: 'asc' }, { name: 'asc' }] }),
     prisma.masterGstSlab.findMany({ orderBy: { ratePct: 'asc' } }),
+    prisma.masterSupplier.findMany({ orderBy: { name: 'asc' } }),
   ]);
 
-  res.json({ categories, units, gstSlabs });
+  res.json({ categories, units, gstSlabs, suppliers });
 });
 
 mastersRouter.post('/categories', async (req, res) => {
@@ -195,6 +206,83 @@ mastersRouter.delete('/gst-slabs/:id', async (req, res) => {
     return;
   }
   await prisma.masterGstSlab.delete({ where: { id } });
+  res.json({ deleted: true, id });
+});
+
+mastersRouter.get('/suppliers', async (_req, res) => {
+  const suppliers = await prisma.masterSupplier.findMany({ orderBy: { name: 'asc' } });
+  res.json(suppliers);
+});
+
+mastersRouter.post('/suppliers', async (req, res) => {
+  const parsed = supplierSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid supplier payload', details: parsed.error.flatten() });
+    return;
+  }
+  const d = parsed.data;
+  const duplicate = await prisma.masterSupplier.findFirst({
+    where: { name: { equals: d.name, mode: 'insensitive' } },
+  });
+  if (duplicate) {
+    res.status(409).json({ error: `Supplier "${d.name}" already exists` });
+    return;
+  }
+  const id = d.id?.trim() || `SUP-${Date.now().toString().slice(-5)}`;
+  const created = await prisma.masterSupplier.create({
+    data: {
+      id,
+      name: d.name,
+      gstin: d.gstin.toUpperCase(),
+      phone: d.phone || null,
+      contactPerson: d.contactPerson || null,
+      address: d.address || null,
+      isActive: d.isActive ?? true,
+    },
+  });
+  res.status(201).json(created);
+});
+
+mastersRouter.patch('/suppliers/:id', async (req, res) => {
+  const { id } = req.params;
+  const parsed = supplierSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid supplier update' });
+    return;
+  }
+  const existing = await prisma.masterSupplier.findUnique({ where: { id } });
+  if (!existing) {
+    res.status(404).json({ error: 'Supplier not found' });
+    return;
+  }
+  const d = parsed.data;
+  if (d.name && d.name.toLowerCase() !== existing.name.toLowerCase()) {
+    const duplicate = await prisma.masterSupplier.findFirst({
+      where: { name: { equals: d.name, mode: 'insensitive' }, NOT: { id } },
+    });
+    if (duplicate) {
+      res.status(409).json({ error: `Supplier "${d.name}" already exists` });
+      return;
+    }
+  }
+  const updated = await prisma.masterSupplier.update({
+    where: { id },
+    data: {
+      ...d,
+      ...(d.gstin !== undefined ? { gstin: d.gstin.toUpperCase() } : {}),
+    },
+  });
+  res.json(updated);
+});
+
+mastersRouter.delete('/suppliers/:id', async (req, res) => {
+  const { id } = req.params;
+  const existing = await prisma.masterSupplier.findUnique({ where: { id } });
+  if (!existing) {
+    res.status(404).json({ error: 'Supplier not found' });
+    return;
+  }
+  await prisma.masterSupplier.delete({ where: { id } });
   res.json({ deleted: true, id });
 });
 

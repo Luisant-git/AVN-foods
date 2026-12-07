@@ -63,10 +63,11 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
   const [type, setType] = useState<ItemType>('RAW_MATERIAL');
-  const [category, setCategory] = useState('Groceries');
-  const [purchaseUnit, setPurchaseUnit] = useState('Bag (25 Kg)');
-  const [issueUnit, setIssueUnit] = useState('Kg');
-  const [factor, setFactor] = useState(25);
+  const [category, setCategory] = useState('');
+  const [purchaseUnit, setPurchaseUnit] = useState('');
+  const [issueUnit, setIssueUnit] = useState('');
+  const [factor, setFactor] = useState(0);
+  const [formError, setFormError] = useState('');
   const [unitCost, setUnitCost] = useState(60);
   const [sellingPrice, setSellingPrice] = useState(120);
   const [storeStock, setStoreStock] = useState(50);
@@ -161,7 +162,28 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    setFormError('');
+    if (!name.trim()) {
+      setFormError('Item name is required.');
+      return;
+    }
+    if (!category.trim()) {
+      setFormError('Please add and select a Category from Category Master.');
+      return;
+    }
+    if (type === 'FINISHED_MENU') {
+      if (!issueUnit.trim()) {
+        setFormError('Please add and select a Serving Unit from Unit Master.');
+        return;
+      }
+    } else if (!purchaseUnit.trim() || !issueUnit.trim() || factor <= 0) {
+      setFormError(
+        mode === 'KITCHEN'
+          ? 'Please configure Batch Unit & Single Unit in Unit Master and enter Qty in 1 Batch > 0.'
+          : 'Please configure Pack Unit & Issue Unit in Unit Master and enter Conversion Factor > 0.'
+      );
+      return;
+    }
 
     const validComps =
       type === 'FINISHED_MENU'
@@ -259,7 +281,11 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
     };
 
     const res = await addMasterItem(newItem);
-    if (res.ok && type === 'FINISHED_MENU' && validComps.length > 0) {
+    if (!res.ok) {
+      setFormError(res.error ?? 'Failed to save item.');
+      return;
+    }
+    if (type === 'FINISHED_MENU' && validComps.length > 0) {
       await addRecipeBom({
         id: `BOM-${Date.now().toString().slice(-4)}`,
         targetItemId: newItemId,
@@ -351,14 +377,42 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
     setShowBomModal(false);
   };
 
+  /** Returns active Category Master names matching the item type (packaging prioritized when requested). */
+  const getScopedCategories = (targetType: ItemType, isPackagingPreset = false) => {
+    const activeCats = categories.filter((c) => c.isActive);
+    if (targetType === 'FINISHED_MENU') {
+      return activeCats.filter((c) => c.scope === 'MENU').map((c) => c.name);
+    }
+    if (targetType === 'SEMI_FINISHED') {
+      return activeCats.filter((c) => c.scope === 'KITCHEN').map((c) => c.name);
+    }
+    const pkgCats = activeCats.filter((c) => c.scope === 'PACKAGING').map((c) => c.name);
+    const rawCats = activeCats.filter((c) => c.scope === 'RAW_MATERIAL').map((c) => c.name);
+    return isPackagingPreset ? [...pkgCats, ...rawCats] : [...rawCats, ...pkgCats];
+  };
+
+  /** Returns active Unit Master entries matching the item type's module scope. */
+  const getScopedUnits = (targetType: ItemType) => {
+    const activeUnits = units.filter((u) => u.isActive);
+    if (targetType === 'FINISHED_MENU') {
+      return activeUnits.filter((u) => u.scope === 'MENU' || u.scope === 'ALL');
+    }
+    if (targetType === 'SEMI_FINISHED') {
+      return activeUnits.filter((u) => u.scope === 'KITCHEN' || u.scope === 'ALL');
+    }
+    return activeUnits.filter((u) => u.scope === 'STORE' || u.scope === 'ALL');
+  };
+
   const applyTypeDefaults = (nextType: ItemType, isPackagingPreset = false) => {
+    setFormError('');
     setType(nextType);
+    const scopedCats = getScopedCategories(nextType, isPackagingPreset);
+    const scopedUnits = getScopedUnits(nextType);
+
     if (nextType === 'FINISHED_MENU') {
-      const defaultMenuCat =
-        categories.find((c) => c.isActive && c.scope === 'MENU')?.name ?? 'Individual Foods';
-      setCategory(defaultMenuCat);
+      setCategory(scopedCats[0] ?? '');
       setPurchaseUnit('Batch');
-      setIssueUnit('Plate');
+      setIssueUnit(scopedUnits[0]?.baseUnit ?? '');
       setFactor(1);
       setGstPct(5);
       setSellingPrice(95);
@@ -388,10 +442,11 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
       }
       setPortionSummary('');
     } else if (nextType === 'SEMI_FINISHED') {
-      setCategory('Bulk Tiffin');
-      setPurchaseUnit('Vessel (20 Kg)');
-      setIssueUnit('Kg');
-      setFactor(20);
+      const defaultKitchenUnit = scopedUnits[0];
+      setCategory(scopedCats[0] ?? '');
+      setPurchaseUnit(defaultKitchenUnit?.name ?? '');
+      setIssueUnit(defaultKitchenUnit?.baseUnit ?? '');
+      setFactor(defaultKitchenUnit?.conversionFactor ?? 0);
       setGstPct(0);
       setUnitCost(0);
       setStoreStock(25);
@@ -399,18 +454,22 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
       setReorderLevel(15);
       setKitchenBomRows([]);
     } else if (isPackagingPreset) {
-      setCategory('Packaging & Consumables');
-      setPurchaseUnit('Carton (500 Pcs)');
-      setIssueUnit('Pcs');
-      setFactor(500);
+      const pkgUnit =
+        scopedUnits.find((u) => /carton|box|pack|pcs|piece/i.test(`${u.name} ${u.baseUnit}`)) ??
+        scopedUnits[0];
+      setCategory(scopedCats[0] ?? '');
+      setPurchaseUnit(pkgUnit?.name ?? '');
+      setIssueUnit(pkgUnit?.baseUnit ?? '');
+      setFactor(pkgUnit?.conversionFactor ?? 0);
       setGstPct(18);
       setUnitCost(6);
       setReorderLevel(300);
     } else {
-      setCategory('Groceries');
-      setPurchaseUnit('Bag (25 Kg)');
-      setIssueUnit('Kg');
-      setFactor(25);
+      const defaultStoreUnit = scopedUnits[0];
+      setCategory(scopedCats[0] ?? '');
+      setPurchaseUnit(defaultStoreUnit?.name ?? '');
+      setIssueUnit(defaultStoreUnit?.baseUnit ?? '');
+      setFactor(defaultStoreUnit?.conversionFactor ?? 0);
       setGstPct(0);
       setUnitCost(60);
       setReorderLevel(25);
@@ -430,56 +489,25 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
   }, [mode]);
 
   if (showAddModal) {
-    const activeCats = categories.filter((c) => c.isActive);
-    const dynamicRaw = activeCats
-      .filter((c) => c.scope === 'RAW_MATERIAL' || c.scope === 'PACKAGING')
-      .map((c) => c.name);
-    const dynamicKitchen = activeCats.filter((c) => c.scope === 'KITCHEN').map((c) => c.name);
-    const dynamicMenu = activeCats.filter((c) => c.scope === 'MENU').map((c) => c.name);
-
     const typeCategories: Record<ItemType, string[]> = {
-      RAW_MATERIAL: dynamicRaw.length > 0 ? dynamicRaw : ['Groceries', 'Vegetables', 'Dairy', 'Packaging', 'Spices'],
-      SEMI_FINISHED: dynamicKitchen.length > 0 ? dynamicKitchen : ['Steamed Tiffin', 'Bulk Tiffin', 'Bulk Meals', 'Bulk Biryani', 'Gravies', 'Chutneys', 'Beverage Cans'],
-      FINISHED_MENU: dynamicMenu.length > 0 ? dynamicMenu : ['Individual Foods', 'Combos', 'Beverages'],
+      RAW_MATERIAL: getScopedCategories('RAW_MATERIAL', isPackagingConsumable(category)),
+      SEMI_FINISHED: getScopedCategories('SEMI_FINISHED'),
+      FINISHED_MENU: getScopedCategories('FINISHED_MENU'),
     };
 
-    const dynamicServeUnits = units
-      .filter((u) => u.isActive && (u.scope === 'MENU' || u.scope === 'ALL'))
-      .map((u) => u.baseUnit);
-    const serveUnits =
-      dynamicServeUnits.length > 0
-        ? Array.from(new Set(dynamicServeUnits))
-        : ['Plate', 'Bowl', 'Box', 'Cup', 'Glass', 'Meal', 'Piece'];
+    const serveUnits = Array.from(
+      new Set(getScopedUnits('FINISHED_MENU').map((u) => u.baseUnit).filter(Boolean))
+    );
 
-    const dynamicPackUnits = units
-      .filter((u) => u.isActive && u.scope !== 'MENU')
-      .map((u) => ({
-        label: `1 ${u.name} → ${u.conversionFactor} ${u.baseUnit}`,
-        p: u.name,
-        i: u.baseUnit,
-        f: u.conversionFactor,
-      }));
-    const uomPresets =
-      dynamicPackUnits.length > 0
-        ? dynamicPackUnits
-        : [
-            { label: '1 Tray (50 Pcs) → 50 Pcs', p: 'Tray (50 Pcs)', i: 'Pcs', f: 50 },
-            { label: '1 Bag (25 Kg) → 25 Kg', p: 'Bag (25 Kg)', i: 'Kg', f: 25 },
-            { label: '1 Vessel (20 L) → 20 Litre', p: 'Vessel (20 L)', i: 'Litre', f: 20 },
-          ];
+    const scopedPackUnits = getScopedUnits(type);
+    const uomPresets = scopedPackUnits.map((u) => ({
+      label: `1 ${u.name} → ${u.conversionFactor} ${u.baseUnit}`,
+      p: u.name,
+      i: u.baseUnit,
+      f: u.conversionFactor,
+    }));
     const baseUnitsList = Array.from(
-      new Set([
-        ...units.filter((u) => u.isActive).map((u) => u.baseUnit),
-        'Kg',
-        'Litre',
-        'Pcs',
-        'Plate',
-        'Bowl',
-        'Meal',
-        'Box',
-        'Cup',
-        'Glass',
-      ])
+      new Set(scopedPackUnits.map((u) => u.baseUnit).filter(Boolean))
     );
     const kitchenPrepCandidates = ingredientCandidates.filter((i) => i.type === 'SEMI_FINISHED');
     const packagingOnlyCandidates = ingredientCandidates.filter(
@@ -594,7 +622,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 {mode === 'MENU'
                   ? 'Add a Centralized-Kitchen dish served at Customer Tablets & Counter POS.'
                   : mode === 'KITCHEN'
-                    ? 'Add bulk trays, gravies, and vessels cooked in the Central Kitchen and dispatched to Outlet.'
+                    ? 'Add bulk trays, gravies, and batches cooked in the Central Kitchen and dispatched to Outlet.'
                     : 'Add supplier ingredients, groceries, or packaging & consumables.'}
               </p>
             </div>
@@ -622,6 +650,12 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
         </div>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          {formError && (
+            <div className="flex items-center gap-2 border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 lg:col-span-3">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
           {/* Left 2 Columns: Guided Colored Sections */}
           <div className="space-y-5 lg:col-span-2">
             {/* Step 1: Classification Picker (ONLY in ITEMS mode) */}
@@ -697,7 +731,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                         type === 'FINISHED_MENU'
                           ? 'e.g., Sambar Rice Bowl, Ven Pongal & Chutney'
                           : type === 'SEMI_FINISHED'
-                            ? 'e.g., Steamed Mini Idli Trays, Ven Pongal Bulk Vessel'
+                            ? 'e.g., Steamed Mini Idli Trays, Ven Pongal Bulk Batch'
                             : isPackagingConsumable(category)
                               ? 'e.g., 3-Compartment Bagasse Meal Box'
                               : 'e.g., Fresh Coriander Leaves'
@@ -724,15 +758,20 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                       Category <span className="font-semibold text-slate-400">(Category Master)</span>
                     </label>
                     <select
-                      value={typeCategories[type].includes(category) ? category : (typeCategories[type][0] ?? category)}
+                      value={typeCategories[type].includes(category) ? category : ''}
                       onChange={(e) => setCategory(e.target.value)}
-                      className="mt-1.5 w-full cursor-pointer rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 shadow-xs transition hover:border-[#FF5A1F] focus:border-[#FF5A1F] focus:ring-2 focus:ring-orange-500/15 focus:outline-none"
+                      disabled={typeCategories[type].length === 0}
+                      className="mt-1.5 w-full cursor-pointer rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 shadow-xs transition hover:border-[#FF5A1F] focus:border-[#FF5A1F] focus:ring-2 focus:ring-orange-500/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                     >
-                      {typeCategories[type].map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
+                      {typeCategories[type].length === 0 ? (
+                        <option value="">No categories in Category Master</option>
+                      ) : (
+                        typeCategories[type].map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))
+                      )}
                     </select>
                   </div>
 
@@ -747,19 +786,24 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                         </span>
                       </div>
                       <select
-                        value={serveUnits.includes(issueUnit) ? issueUnit : (serveUnits[0] ?? issueUnit)}
+                        value={serveUnits.includes(issueUnit) ? issueUnit : ''}
                         onChange={(e) => {
                           setIssueUnit(e.target.value);
                           setPurchaseUnit('Batch');
                           setFactor(1);
                         }}
-                        className="mt-1.5 w-full cursor-pointer rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 shadow-xs transition hover:border-[#FF5A1F] focus:border-[#FF5A1F] focus:ring-2 focus:ring-orange-500/15 focus:outline-none"
+                        disabled={serveUnits.length === 0}
+                        className="mt-1.5 w-full cursor-pointer rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 shadow-xs transition hover:border-[#FF5A1F] focus:border-[#FF5A1F] focus:ring-2 focus:ring-orange-500/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                       >
-                        {serveUnits.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
+                        {serveUnits.length === 0 ? (
+                          <option value="">No serving units in Unit Master</option>
+                        ) : (
+                          serveUnits.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))
+                        )}
                       </select>
                     </div>
                   )}
@@ -982,10 +1026,10 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="block font-bold text-slate-700">
-                        {mode === 'KITCHEN' ? 'Batch Vessel (from Unit Master)' : 'Pack Unit (from Unit Master)'}
+                        {mode === 'KITCHEN' ? 'Batch Unit (from Unit Master)' : 'Pack Unit (from Unit Master)'}
                       </label>
                       <select
-                        value={purchaseUnit}
+                        value={uomPresets.some((pr) => pr.p === purchaseUnit) ? purchaseUnit : ''}
                         onChange={(e) => {
                           const found = uomPresets.find((pr) => pr.p === e.target.value);
                           if (found) {
@@ -996,16 +1040,23 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                             setPurchaseUnit(e.target.value);
                           }
                         }}
-                        className="mt-1.5 w-full cursor-pointer rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 focus:border-[#FF5A1F] focus:outline-none"
+                        disabled={uomPresets.length === 0}
+                        className="mt-1.5 w-full cursor-pointer rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 focus:border-[#FF5A1F] focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                       >
-                        {!uomPresets.some((pr) => pr.p === purchaseUnit) && purchaseUnit && (
-                          <option value={purchaseUnit}>{purchaseUnit}</option>
+                        {uomPresets.length === 0 ? (
+                          <option value="">No units in Unit Master</option>
+                        ) : (
+                          <>
+                            {!uomPresets.some((pr) => pr.p === purchaseUnit) && (
+                              <option value="">Select unit...</option>
+                            )}
+                            {uomPresets.map((pr) => (
+                              <option key={pr.p} value={pr.p}>
+                                {pr.label}
+                              </option>
+                            ))}
+                          </>
                         )}
-                        {uomPresets.map((pr) => (
-                          <option key={pr.p} value={pr.p}>
-                            {pr.label}
-                          </option>
-                        ))}
                       </select>
                     </div>
                     <div>
@@ -1013,18 +1064,25 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                         {mode === 'KITCHEN' ? 'Single Unit (from Unit Master)' : 'Issue Unit (from Unit Master)'}
                       </label>
                       <select
-                        value={issueUnit}
+                        value={baseUnitsList.includes(issueUnit) ? issueUnit : ''}
                         onChange={(e) => setIssueUnit(e.target.value)}
-                        className="mt-1.5 w-full cursor-pointer rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 focus:border-[#FF5A1F] focus:outline-none"
+                        disabled={baseUnitsList.length === 0}
+                        className="mt-1.5 w-full cursor-pointer rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 focus:border-[#FF5A1F] focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                       >
-                        {!baseUnitsList.includes(issueUnit) && issueUnit && (
-                          <option value={issueUnit}>{issueUnit}</option>
+                        {baseUnitsList.length === 0 ? (
+                          <option value="">No units in Unit Master</option>
+                        ) : (
+                          <>
+                            {!baseUnitsList.includes(issueUnit) && (
+                              <option value="">Select unit...</option>
+                            )}
+                            {baseUnitsList.map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </>
                         )}
-                        {baseUnitsList.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
                       </select>
                     </div>
                     <div>
@@ -1038,21 +1096,32 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                         placeholder="0"
                         value={factor === 0 ? '' : factor}
                         onChange={(e) => setFactor(Math.max(0, Number(e.target.value) || 0))}
-                        className="mt-1.5 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:outline-none"
+                        disabled={uomPresets.length === 0}
+                        className="mt-1.5 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                       />
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                    <Scale className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span>
-                      1 <strong>{purchaseUnit || 'Pack'}</strong> ={' '}
-                      <strong>
-                        {factor} {issueUnit || 'Unit'}
-                      </strong>{' '}
-                      {mode === 'KITCHEN' ? 'in Kitchen Prep Stock' : 'in Central Store Stock'}
-                    </span>
-                  </div>
+                  {uomPresets.length === 0 ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      <span>
+                        No active units found in Unit Master for this module. Add units under{' '}
+                        <strong>Store &amp; Masters → Unit Master</strong> first.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                      <Scale className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      <span>
+                        1 <strong>{purchaseUnit}</strong> ={' '}
+                        <strong>
+                          {factor} {issueUnit}
+                        </strong>{' '}
+                        {mode === 'KITCHEN' ? 'in Kitchen Prep Stock' : 'in Central Store Stock'}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

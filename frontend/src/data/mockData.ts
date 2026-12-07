@@ -37,6 +37,7 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
       'category-master',
       'unit-master',
       'gst-master',
+      'supplier-master',
       'procurement',
       'inventory',
       'employees',
@@ -53,7 +54,7 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     personName: 'Anand K.',
     description: 'Menu Master, Kitchen Prep Master, Item Master & BOM, vendor purchase GRN, Central Stock Ledger & Expenses.',
     badgeColor: 'bg-blue-50 text-blue-700 border-blue-200',
-    allowedSections: ['menu-master', 'kitchen-master', 'masters-bom', 'category-master', 'unit-master', 'gst-master', 'procurement', 'inventory', 'expenses'],
+    allowedSections: ['menu-master', 'kitchen-master', 'masters-bom', 'category-master', 'unit-master', 'gst-master', 'supplier-master', 'procurement', 'inventory', 'expenses'],
   },
   {
     id: 'PRODUCTION_SUPERVISOR',

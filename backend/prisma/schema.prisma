@@ -334,3 +334,15 @@ model MasterGstSlab {
   updatedAt  DateTime @updatedAt
 }
 
+model MasterSupplier {
+  id            String   @id
+  name          String
+  gstin         String   @default("")
+  phone         String?
+  contactPerson String?
+  address       String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+

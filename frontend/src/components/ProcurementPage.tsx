@@ -28,6 +28,7 @@ interface DraftLine {
 interface SupplierOption {
   name: string;
   gstin: string;
+  phone?: string;
 }
 
 const SearchableSupplierDropdown: React.FC<{
@@ -51,9 +52,12 @@ const SearchableSupplierDropdown: React.FC<{
 
   const q = query.trim().toLowerCase();
   const filtered = suppliers.filter(
-    (s) => !q || s.name.toLowerCase().includes(q) || s.gstin.toLowerCase().includes(q)
+    (s) =>
+      !q ||
+      s.name.toLowerCase().includes(q) ||
+      s.gstin.toLowerCase().includes(q) ||
+      (s.phone ?? '').toLowerCase().includes(q)
   );
-  const exactExists = suppliers.some((s) => s.name.toLowerCase() === q);
 
   return (
     <>
@@ -65,7 +69,9 @@ const SearchableSupplierDropdown: React.FC<{
       >
         <span className="flex min-w-0 items-center gap-2">
           <Building2 className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-          <span className="truncate">{value || 'Select supplier...'}</span>
+          <span className={`truncate ${value ? 'text-slate-900' : 'text-slate-400'}`}>
+            {value || (suppliers.length === 0 ? 'No suppliers in Supplier Master' : 'Select supplier...')}
+          </span>
         </span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
       </button>
@@ -87,7 +93,7 @@ const SearchableSupplierDropdown: React.FC<{
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search vendor or type new..."
+                    placeholder="Search Supplier Master..."
                     className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-2.5 pl-8 text-xs focus:border-[#FF5A1F] focus:outline-none"
                   />
                 </div>
@@ -109,30 +115,21 @@ const SearchableSupplierDropdown: React.FC<{
                     >
                       <div className="min-w-0">
                         <p className="truncate font-bold text-slate-900">{s.name}</p>
-                        {s.gstin && (
-                          <p className="font-mono text-[10px] text-slate-400">{s.gstin}</p>
+                        {(s.gstin || s.phone) && (
+                          <p className="font-mono text-[10px] text-slate-400">
+                            {[s.gstin, s.phone].filter(Boolean).join(' · ')}
+                          </p>
                         )}
                       </div>
                       {active && <Check className="h-3.5 w-3.5 shrink-0 text-indigo-600" />}
                     </button>
                   );
                 })}
-                {q && !exactExists && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelect(query.trim(), '');
-                      setOpen(false);
-                    }}
-                    className="mt-1 flex w-full items-center gap-1.5 rounded-lg border border-dashed border-orange-200 bg-orange-50/70 px-2.5 py-2 text-left font-bold text-[#FF5A1F] hover:bg-orange-100"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Use new supplier &ldquo;{query.trim()}&rdquo;</span>
-                  </button>
-                )}
-                {filtered.length === 0 && !q && (
+                {filtered.length === 0 && (
                   <p className="px-3 py-4 text-center text-[11px] text-slate-400">
-                    No suppliers found
+                    {suppliers.length === 0
+                      ? 'No active suppliers in Supplier Master. Add one under Store & Masters → Supplier Master.'
+                      : 'No matching suppliers in Supplier Master.'}
                   </p>
                 )}
               </div>
@@ -272,20 +269,42 @@ const SearchableItemDropdown: React.FC<{
 };
 
 export const ProcurementPage: React.FC = () => {
-  const { purchases, items, gstSlabs, addPurchaseInvoice, markPurchasePaid, addExpenseVoucher, roleDef } = useErp();
+  const {
+    purchases,
+    items,
+    gstSlabs,
+    suppliers,
+    addPurchaseInvoice,
+    markPurchasePaid,
+    addExpenseVoucher,
+    roleDef,
+  } = useErp();
 
   const purchasableItems = useMemo(() => {
     const order = { RAW_MATERIAL: 0, SEMI_FINISHED: 1, FINISHED_MENU: 2 };
     return [...items].sort((a, b) => order[a.type] - order[b.type]);
   }, [items]);
 
+  const supplierOptions = useMemo<SupplierOption[]>(
+    () =>
+      suppliers
+        .filter((s) => s.isActive)
+        .map((s) => ({
+          name: s.name,
+          gstin: s.gstin,
+          phone: s.phone,
+        })),
+    [suppliers]
+  );
+
   const [showGrnModal, setShowGrnModal] = useState(false);
   const [viewInvoice, setViewInvoice] = useState<PurchaseInvoice | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'PENDING'>('ALL');
-  const [supplierName, setSupplierName] = useState('Kaveri Agro & Grains Pvt Ltd');
-  const [supplierGstin, setSupplierGstin] = useState('33AAACK4821M1Z5');
-  const [invoiceNo, setInvoiceNo] = useState('INV-KAV-8852');
+  const [supplierName, setSupplierName] = useState('');
+  const [supplierGstin, setSupplierGstin] = useState('');
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [grnError, setGrnError] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [paymentMode, setPaymentMode] = useState<'CREDIT' | 'CASH' | 'UPI'>('CREDIT');
   const [transportChg, setTransportChg] = useState<string>('');
@@ -336,6 +355,10 @@ export const ProcurementPage: React.FC = () => {
 
   const openGrnModal = () => {
     const defaultItem = purchasableItems[0];
+    const firstSupplier = supplierOptions[0];
+    setGrnError('');
+    setSupplierName(firstSupplier?.name ?? '');
+    setSupplierGstin(firstSupplier?.gstin ?? '');
     setInvoiceNo(`INV-${Date.now().toString().slice(-4)}`);
     setInvoiceDate(new Date().toISOString().slice(0, 10));
     setTransportChg('');
@@ -355,6 +378,11 @@ export const ProcurementPage: React.FC = () => {
 
   const handleSaveGrn = (e: React.FormEvent) => {
     e.preventDefault();
+    setGrnError('');
+    if (!supplierName.trim()) {
+      setGrnError('Please select a supplier from Supplier Master before posting GRN.');
+      return;
+    }
     const mappedLines = draftLines
       .map((line) => {
         const item = purchasableItems.find((r) => r.id === line.itemId);
@@ -373,12 +401,15 @@ export const ProcurementPage: React.FC = () => {
       })
       .filter((l): l is NonNullable<typeof l> => l !== null);
 
-    if (mappedLines.length === 0) return;
+    if (mappedLines.length === 0) {
+      setGrnError('Add at least one item with quantity greater than 0.');
+      return;
+    }
 
     const newInv: PurchaseInvoice = {
       id: `PO-${Date.now().toString().slice(-4)}`,
       invoiceNo: invoiceNo.trim() || `INV-${Date.now().toString().slice(-4)}`,
-      supplierName: supplierName.trim() || 'Supplier Vendor',
+      supplierName: supplierName.trim(),
       supplierGstin: supplierGstin.trim(),
       date: invoiceDate,
       paymentMode,
@@ -429,19 +460,6 @@ export const ProcurementPage: React.FC = () => {
     setShowGrnModal(false);
   };
 
-  const supplierOptions = useMemo<SupplierOption[]>(() => {
-    const map = new Map<string, string>();
-    map.set('Kaveri Agro & Grains Pvt Ltd', '33AAACK4821M1Z5');
-    map.set('Nilgiri Fresh Farm Produce', '33AABCN1192D1Z2');
-    map.set('EcoPack Sustainable Solutions', '33AADCE9902P1Z8');
-    for (const inv of purchases) {
-      if (inv.supplierName && (!map.has(inv.supplierName) || inv.supplierGstin)) {
-        map.set(inv.supplierName, inv.supplierGstin);
-      }
-    }
-    return Array.from(map.entries()).map(([name, gstin]) => ({ name, gstin }));
-  }, [purchases]);
-
   if (showGrnModal) {
     return (
       <form onSubmit={handleSaveGrn} className="space-y-5">
@@ -482,17 +500,33 @@ export const ProcurementPage: React.FC = () => {
               </h3>
             </div>
             <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
-              Searchable Supplier Directory
+              from Supplier Master
             </span>
           </div>
 
+          {grnError && (
+            <div className="mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700">
+              {grnError}
+            </div>
+          )}
+
+          {supplierOptions.length === 0 && (
+            <div className="mx-5 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-800">
+              No active suppliers found in Supplier Master. Add a vendor under{' '}
+              <strong>Store &amp; Masters → Supplier Master</strong> first.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-5">
             <div className="lg:col-span-2">
-              <label className="block text-[11px] font-bold text-slate-600">Supplier Name</label>
+              <label className="block text-[11px] font-bold text-slate-600">
+                Supplier Name <span className="font-normal text-slate-400">(from Supplier Master)</span>
+              </label>
               <SearchableSupplierDropdown
                 value={supplierName}
                 suppliers={supplierOptions}
                 onSelect={(name, gstin) => {
+                  setGrnError('');
                   setSupplierName(name);
                   if (gstin !== undefined) setSupplierGstin(gstin);
                 }}

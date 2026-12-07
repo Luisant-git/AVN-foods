@@ -21,6 +21,7 @@ export type NavSection =
   | 'category-master'
   | 'unit-master'
   | 'gst-master'
+  | 'supplier-master'
   | 'procurement'
   | 'inventory'
   | 'employees'
@@ -88,6 +89,16 @@ export interface MasterGstSlab {
   ratePct: number;
   hsnSacCode?: string;
   appliesTo: 'ALL' | 'MENU' | 'RAW_MATERIAL' | 'PACKAGING';
+  isActive: boolean;
+}
+
+export interface MasterSupplier {
+  id: string;
+  name: string;
+  gstin: string;
+  phone?: string;
+  contactPerson?: string;
+  address?: string;
   isActive: boolean;
 }
 

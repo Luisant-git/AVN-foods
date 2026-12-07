@@ -4,6 +4,7 @@ import {
   MasterCategory,
   MasterGstSlab,
   MasterItem,
+  MasterSupplier,
   MasterUnit,
   OrderChannel,
   OrderStatus,
@@ -279,6 +280,7 @@ export function fetchMasterConfigApi() {
     categories: MasterCategory[];
     units: MasterUnit[];
     gstSlabs: MasterGstSlab[];
+    suppliers: MasterSupplier[];
   }>('/masters/config');
 }
 
@@ -338,6 +340,26 @@ export function updateGstSlabApi(id: string, patch: Partial<MasterGstSlab>) {
 
 export function deleteGstSlabApi(id: string) {
   return request<{ deleted: boolean; id: string }>(`/masters/gst-slabs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createSupplierApi(payload: Omit<MasterSupplier, 'id'> & { id?: string }) {
+  return request<MasterSupplier>('/masters/suppliers', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSupplierApi(id: string, patch: Partial<MasterSupplier>) {
+  return request<MasterSupplier>(`/masters/suppliers/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteSupplierApi(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/masters/suppliers/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
 }

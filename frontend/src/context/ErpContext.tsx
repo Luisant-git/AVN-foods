@@ -10,11 +10,13 @@ import {
   createOrderApi,
   createProductionBatchApi,
   createPurchaseApi,
+  createSupplierApi,
   createUnitApi,
   deleteBomApi,
   deleteCategoryApi,
   deleteGstSlabApi,
   deleteMasterItemApi,
+  deleteSupplierApi,
   deleteUnitApi,
   dispatchBatchApi,
   fetchBomsApi,
@@ -31,6 +33,7 @@ import {
   updateGstSlabApi,
   updateMasterItemApi,
   updateOrderStatusApi,
+  updateSupplierApi,
   updateUnitApi,
   voidOrderApi,
 } from '../lib/api';
@@ -61,6 +64,7 @@ import {
   MasterCategory,
   MasterGstSlab,
   MasterItem,
+  MasterSupplier,
   MasterUnit,
   NavSection,
   OrderChannel,
@@ -164,6 +168,7 @@ interface ErpContextValue {
   categories: MasterCategory[];
   units: MasterUnit[];
   gstSlabs: MasterGstSlab[];
+  suppliers: MasterSupplier[];
   pettyCash: PettyCashAdvance[];
   lastOrderToken: PosOrder | null;
   clearLastOrderToken: () => void;
@@ -209,6 +214,9 @@ interface ErpContextValue {
   addGstSlab: (payload: Omit<MasterGstSlab, 'id'>) => Promise<{ ok: boolean; error?: string }>;
   toggleGstSlab: (id: string, isActive: boolean) => Promise<void>;
   deleteGstSlab: (id: string) => Promise<void>;
+  addMasterSupplier: (payload: Omit<MasterSupplier, 'id'>) => Promise<{ ok: boolean; error?: string }>;
+  toggleMasterSupplier: (id: string, isActive: boolean) => Promise<void>;
+  deleteMasterSupplier: (id: string) => Promise<void>;
   reconcilePettyCash: (id: string) => void;
   financialSummary: {
     posRevenue: number;
@@ -264,6 +272,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [categories, setCategories] = useState<MasterCategory[]>([]);
   const [units, setUnits] = useState<MasterUnit[]>([]);
   const [gstSlabs, setGstSlabs] = useState<MasterGstSlab[]>([]);
+  const [suppliers, setSuppliers] = useState<MasterSupplier[]>([]);
   const [pettyCash, setPettyCash] = useState<PettyCashAdvance[]>(INITIAL_PETTY_CASH);
   const [tokenCounter, setTokenCounter] = useState<number>(106);
   const [lastOrderToken, setLastOrderToken] = useState<PosOrder | null>(null);
@@ -344,6 +353,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCategories(remoteMasterConfig.categories);
       setUnits(remoteMasterConfig.units);
       setGstSlabs(remoteMasterConfig.gstSlabs);
+      setSuppliers(remoteMasterConfig.suppliers ?? []);
       const maxToken = remoteOrders.reduce((max, o) => {
         const num = Number(o.tokenNo.replace(/\D/g, '')) || 0;
         return Math.max(max, num);
@@ -1080,6 +1090,47 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const addMasterSupplier = async (
+    payload: Omit<MasterSupplier, 'id'>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const saved = await createSupplierApi(payload);
+      setSuppliers((prev) => [...prev, saved].sort((a, b) => a.name.localeCompare(b.name)));
+      setApiStatus('online');
+      setApiError(null);
+      return { ok: true };
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      const message = getBackendErrorMessage(err, 'Failed to save supplier');
+      setApiError(message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const toggleMasterSupplier = async (id: string, isActive: boolean) => {
+    setSuppliers((prev) => prev.map((s) => (s.id === id ? { ...s, isActive } : s)));
+    try {
+      const saved = await updateSupplierApi(id, { isActive });
+      setSuppliers((prev) => prev.map((s) => (s.id === id ? saved : s)));
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      setApiError(getBackendErrorMessage(err, 'Failed to update supplier'));
+      void refreshFromBackend();
+    }
+  };
+
+  const deleteMasterSupplier = async (id: string) => {
+    const prev = suppliers;
+    setSuppliers((cur) => cur.filter((s) => s.id !== id));
+    try {
+      await deleteSupplierApi(id);
+    } catch (err) {
+      if (isNetworkFailure(err)) setApiStatus('offline');
+      setApiError(getBackendErrorMessage(err, 'Failed to delete supplier'));
+      setSuppliers(prev);
+    }
+  };
+
   const reconcilePettyCash = (id: string) => {
     setPettyCash((prev) => prev.map((p) => (p.id === id ? { ...p, reconciled: true } : p)));
   };
@@ -1168,6 +1219,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         categories,
         units,
         gstSlabs,
+        suppliers,
         pettyCash,
         lastOrderToken,
         clearLastOrderToken: () => setLastOrderToken(null),
@@ -1197,6 +1249,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addGstSlab,
         toggleGstSlab,
         deleteGstSlab,
+        addMasterSupplier,
+        toggleMasterSupplier,
+        deleteMasterSupplier,
         reconcilePettyCash,
         financialSummary,
       }}

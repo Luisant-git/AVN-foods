@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   BarChart3,
   BookOpen,
+  Building2,
   Check,
   ChefHat,
   ChevronDown,
@@ -114,6 +115,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         { id: 'category-master', label: 'Category Master', icon: Tag },
         { id: 'unit-master', label: 'Unit Master', icon: Scale },
         { id: 'gst-master', label: 'GST Master', icon: Percent },
+        { id: 'supplier-master', label: 'Supplier Master', icon: Building2 },
         { id: 'procurement', label: 'Procurement & GRN', icon: Receipt },
         {
           id: 'inventory',
