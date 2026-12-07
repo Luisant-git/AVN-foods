@@ -11,6 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
+import { isCustomerOnlyHost } from '../lib/portals';
 
 export type PolicyKey = 'about' | 'terms' | 'privacy' | 'refund' | 'contact';
 
@@ -97,7 +98,8 @@ export function resolveLegalPolicyFromPath(pathname: string): PolicyKey | null {
 }
 
 export function navigateToLegalPolicy(key: PolicyKey | null) {
-  const targetPath = key ? (POLICY_META.find((p) => p.key === key)?.path ?? '/terms') : '/tablet';
+  const fallbackHome = isCustomerOnlyHost() ? '/' : '/tablet';
+  const targetPath = key ? (POLICY_META.find((p) => p.key === key)?.path ?? '/terms') : fallbackHome;
   if (window.location.pathname !== targetPath) {
     window.history.pushState({}, '', targetPath);
   }

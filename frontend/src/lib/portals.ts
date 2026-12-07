@@ -143,9 +143,17 @@ const HUB_PORTAL: PortalConfig = {
   badgeClass: 'border-slate-900 bg-[#111827] text-white',
 };
 
+const CUSTOMER_ONLY_HOSTS = new Set(['avnfoodcourt.luisant.in', 'www.avnfoodcourt.luisant.in']);
+
+export function isCustomerOnlyHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  return CUSTOMER_ONLY_HOSTS.has(window.location.hostname.toLowerCase());
+}
+
 export const PORTAL_CHANGE_EVENT = 'avn-portal-change';
 
 export function resolvePortalId(pathname: string): PortalId {
+  if (isCustomerOnlyHost()) return 'tablet';
   const normalized = pathname.replace(/\/+$/, '').toLowerCase() || '/';
   if (normalized === '/') return 'hub';
   const match = PORTALS.find((p) => p.aliases.includes(normalized));
@@ -160,11 +168,16 @@ export function getPortalConfig(portalId: PortalId): PortalConfig {
 }
 
 export function navigateToPortal(portalId: PortalId) {
-  const targetPath = portalId === 'hub' ? '/' : getPortalConfig(portalId).path;
+  const effectivePortalId: PortalId = isCustomerOnlyHost() ? 'tablet' : portalId;
+  const targetPath = isCustomerOnlyHost()
+    ? '/'
+    : effectivePortalId === 'hub'
+      ? '/'
+      : getPortalConfig(effectivePortalId).path;
   if (window.location.pathname !== targetPath) {
     window.history.pushState({}, '', targetPath);
   }
-  window.dispatchEvent(new CustomEvent(PORTAL_CHANGE_EVENT, { detail: portalId }));
+  window.dispatchEvent(new CustomEvent(PORTAL_CHANGE_EVENT, { detail: effectivePortalId }));
 }
 
 export function getPortalStorageKeys(portalId: PortalId) {
