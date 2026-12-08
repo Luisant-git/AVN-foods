@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Download,
   Edit,
   Eye,
   FileText,
@@ -20,6 +21,10 @@ import {
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { fetchLatestPurchaseRateApi, fetchNextPurchaseEntryNoApi } from '../lib/api';
+import {
+  downloadPurchaseReportPdf,
+  downloadSinglePurchaseInvoicePdf,
+} from '../lib/pdfExport';
 import { MasterItem, PurchaseInvoice } from '../types/erp';
 
 interface DraftLine {
@@ -1404,13 +1409,29 @@ export const ProcurementPage: React.FC = () => {
             Record supplier purchases with PRate/WRate/SRate/MRP updates, discounts, transport &amp; wages, and Stock Ledger sync.
           </p>
         </div>
-        <button
-          onClick={() => void openGrnModal()}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#FF6B2B] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#E5581C]"
-        >
-          <Plus className="h-4 w-4" />
-          New Purchase
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              downloadPurchaseReportPdf(
+                filteredPurchases,
+                `${modeFilter} / ${statusFilter}`
+              )
+            }
+            disabled={filteredPurchases.length === 0}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="h-4 w-4 text-[#FF6B2B]" />
+            Download PDF
+          </button>
+          <button
+            onClick={() => void openGrnModal()}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#FF6B2B] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#E5581C]"
+          >
+            <Plus className="h-4 w-4" />
+            New Purchase
+          </button>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -1569,6 +1590,14 @@ export const ProcurementPage: React.FC = () => {
                           className="rounded border border-slate-300 p-1 text-slate-700 transition hover:border-[#111827] hover:bg-[#111827] hover:text-white"
                         >
                           <Eye className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadSinglePurchaseInvoicePdf(inv)}
+                          title="Download Invoice PDF"
+                          className="rounded border border-slate-300 p-1 text-slate-700 transition hover:border-[#FF6B2B] hover:bg-[#FF6B2B] hover:text-white"
+                        >
+                          <Download className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
@@ -1843,6 +1872,14 @@ export const ProcurementPage: React.FC = () => {
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => downloadSinglePurchaseInvoicePdf(viewInvoice)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#111827] px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download PDF
+              </button>
               <button
                 type="button"
                 onClick={() => {

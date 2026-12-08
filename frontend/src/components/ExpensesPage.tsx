@@ -7,7 +7,6 @@ import {
   FileCheck2,
   Maximize,
   Minimize,
-  Printer,
   Receipt,
   RefreshCw,
   Search,
@@ -16,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
+import { downloadExpensesReportPdf } from '../lib/pdfExport';
 import { ExpenseCategory, ExpenseVoucher } from '../types/erp';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
@@ -207,27 +207,9 @@ export const ExpensesPage: React.FC = () => {
     [filteredExpenses]
   );
 
-  const handleExportCsv = () => {
-    const headers = ['S.No', 'Date', 'Voucher No', 'Category', 'Description', 'Mode', 'Paid By', 'Amount', 'Status'];
-    const rows = filteredExpenses.map((e, i) => [
-      i + 1,
-      e.date,
-      e.voucherNo,
-      e.category,
-      `"${e.description.replace(/"/g, '""')}"`,
-      e.paymentMode,
-      e.paidBy,
-      e.amount.toFixed(2),
-      e.approvalStatus,
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Expenses_Ledger_${todayIso()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleDownloadPdf = () => {
+    const label = categoryFilter || viewFilter;
+    downloadExpensesReportPdf(filteredExpenses, label);
   };
 
   return (
@@ -243,19 +225,12 @@ export const ExpensesPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            onClick={handleDownloadPdf}
+            disabled={filteredExpenses.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Download className="h-3.5 w-3.5 text-emerald-600" />
-            Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-          >
-            <Printer className="h-3.5 w-3.5 text-slate-600" />
-            Print
+            <Download className="h-3.5 w-3.5 text-[#FF6B2B]" />
+            Download PDF
           </button>
         </div>
       </div>

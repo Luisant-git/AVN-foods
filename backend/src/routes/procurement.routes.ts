@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { propagateIngredientCost } from '../lib/bomCostSync.js';
 import { mapPurchaseInvoice } from '../lib/mappers.js';
 import { prisma } from '../lib/prisma.js';
 
@@ -193,6 +194,9 @@ procurementRouter.post('/purchases', async (req, res) => {
           reference: created.invoiceNo,
         },
       });
+      if (line.rate > 0) {
+        await propagateIngredientCost(tx, master.id, line.rate);
+      }
     }
 
     return created;
@@ -336,6 +340,9 @@ procurementRouter.put('/purchases/:id', async (req, res) => {
           reference: updated.invoiceNo,
         },
       });
+      if (line.rate > 0) {
+        await propagateIngredientCost(tx, master.id, line.rate);
+      }
     }
 
     return { invoice: updated };
