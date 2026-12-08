@@ -951,43 +951,7 @@ export const ProductionPage: React.FC = () => {
         <div className="overflow-hidden rounded-none border border-[#E5E7EB] bg-white text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-50/70 px-5 py-3">
             <div className="flex items-center gap-2">
-              Item Master & BOM
-              Manage Raw Materials, Packaging & standardized BOM Recipes (composing ingredients or single preps into combos).
-
-              Raw & Packaging (5)
-              BOM / Recipes (2)
-              Add BOM Recipe
-              All Recipes (2)
-              Central Kitchen Prep (0)
-              Menu & Combos (2)
-              Search recipe or ingredient...
-
-              VADAI SINGLE
-              Menu / Combo
-              Per 1 Pcs · Auto-deducts Kitchen Prep & Packaging
-
-              Cost / Pcs
-
-              ₹0.00
-
-              Sell: ₹10
-
-              Kitchen Prep / Packaging	Qty Used	Est. Cost
-              ULUNDHU VADAI	1 Pcs	₹0.00
-
-              ULUNDHU VADAI WITH CHATNI
-              Menu / Combo
-              Per 1 Plate · Auto-deducts Kitchen Prep & Packaging
-
-              Cost / Plate
-
-              ₹0.00
-
-              Sell: ₹25
-
-              Kitchen Prep / Packaging	Qty Used	Est. Cost
-              ULUNDHU VADAI	1 Pcs	₹0.00
-              WHWR I ADD COST FOR THIS ?              <Layers className="h-4 w-4 text-emerald-700" />
+              <Layers className="h-4 w-4 text-emerald-700" />
               <div>
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
                   2. Issued Raw Materials (Intakes) &amp; Trim Loss ({draftMaterials.length})
