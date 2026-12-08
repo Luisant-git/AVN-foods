@@ -85,6 +85,107 @@ async function applyExtraStockDelta(
   }
 }
 
+/**
+ * Deducts or restores counter stock + linked Recipe BOM ingredients (Central Kitchen bases & raw materials)
+ * for a single POS order line, recording StockTransaction ledger entries for full stock auditability.
+ */
+async function applyOrderLineStockDelta(
+  tx: Prisma.TransactionClient,
+  itemId: string,
+  qty: number,
+  reference: string,
+  isRestore: boolean,
+  reactivateMenuIds?: string[],
+  reactivatePrepIds?: string[]
+) {
+  const master = await tx.masterItem.findUnique({ where: { id: itemId } });
+  if (!master) {
+    await applyExtraStockDelta(tx, itemId, qty, reference, isRestore, reactivatePrepIds);
+    return;
+  }
+
+  if (isRestore && reactivateMenuIds) {
+    reactivateMenuIds.push(master.id);
+  }
+  const currentCounter = isRestore ? (master.counterStock ?? 0) : (master.counterStock ?? master.storeStock);
+  const nextCounter = isRestore
+    ? Math.round((currentCounter + qty) * 100) / 100
+    : Math.max(0, Math.round((currentCounter - qty) * 100) / 100);
+
+  await tx.masterItem.update({
+    where: { id: master.id },
+    data: { counterStock: nextCounter },
+  });
+
+  await tx.stockTransaction.create({
+    data: {
+      itemId: master.id,
+      itemName: master.name,
+      type: isRestore ? 'SALE_RETURN' : 'SALE',
+      quantityIn: isRestore ? qty : 0,
+      quantityOut: isRestore ? 0 : qty,
+      balance: nextCounter,
+      reference,
+    },
+  });
+
+  const bom = await tx.recipeBom.findUnique({
+    where: { targetItemId: itemId },
+    include: { ingredients: true },
+  });
+  if (!bom || bom.batchYieldQty <= 0) return;
+
+  const ratio = qty / bom.batchYieldQty;
+  for (const ing of bom.ingredients) {
+    const ingItem = await tx.masterItem.findUnique({ where: { id: ing.itemId } });
+    if (!ingItem) continue;
+    const deltaQty = Math.round(ing.grossQty * ratio * 1000) / 1000;
+    if (deltaQty <= 0) continue;
+
+    if (ingItem.type === 'SEMI_FINISHED') {
+      if (isRestore && reactivatePrepIds) reactivatePrepIds.push(ingItem.id);
+      const currentOutlet = ingItem.counterStock ?? ingItem.storeStock;
+      const nextOutlet = isRestore
+        ? Math.round((currentOutlet + deltaQty) * 100) / 100
+        : Math.max(0, Math.round((currentOutlet - deltaQty) * 100) / 100);
+      await tx.masterItem.update({
+        where: { id: ingItem.id },
+        data: { counterStock: nextOutlet },
+      });
+      await tx.stockTransaction.create({
+        data: {
+          itemId: ingItem.id,
+          itemName: ingItem.name,
+          type: isRestore ? 'SALE_RETURN' : 'SALE',
+          quantityIn: isRestore ? deltaQty : 0,
+          quantityOut: isRestore ? 0 : deltaQty,
+          balance: nextOutlet,
+          reference,
+        },
+      });
+    } else {
+      const nextStore = isRestore
+        ? Math.round((ingItem.storeStock + deltaQty) * 100) / 100
+        : Math.max(0, Math.round((ingItem.storeStock - deltaQty) * 100) / 100);
+      await tx.masterItem.update({
+        where: { id: ingItem.id },
+        data: { storeStock: nextStore },
+      });
+      await tx.stockTransaction.create({
+        data: {
+          itemId: ingItem.id,
+          itemName: ingItem.name,
+          type: isRestore ? 'SALE_RETURN' : 'SALE',
+          quantityIn: isRestore ? deltaQty : 0,
+          quantityOut: isRestore ? 0 : deltaQty,
+          balance: nextStore,
+          reference,
+        },
+      });
+    }
+  }
+}
+
 const orderItemSchema = z.object({
   itemId: z.string().min(1),
   name: z.string().min(1),
@@ -293,55 +394,7 @@ ordersRouter.post('/', async (req, res) => {
 
     // Deduct counterStock for menu items AND deduct linked Central Kitchen bases / raw materials via BOM (plus built-in Extras)
     for (const line of payload.items) {
-      const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
-      if (!master) {
-        await applyExtraStockDelta(tx, line.itemId, line.qty, tokenNo, false);
-        continue;
-      }
-      const nextCounter = Math.max(0, (master.counterStock ?? master.storeStock) - line.qty);
-      await tx.masterItem.update({
-        where: { id: master.id },
-        data: { counterStock: nextCounter },
-      });
-
-      await tx.stockTransaction.create({
-        data: {
-          itemId: master.id,
-          itemName: master.name,
-          type: 'SALE',
-          quantityIn: 0,
-          quantityOut: line.qty,
-          balance: nextCounter,
-          reference: tokenNo,
-        },
-      });
-
-      const bom = await tx.recipeBom.findUnique({
-        where: { targetItemId: line.itemId },
-        include: { ingredients: true },
-      });
-      if (bom && bom.batchYieldQty > 0) {
-        const ratio = line.qty / bom.batchYieldQty;
-        for (const ing of bom.ingredients) {
-          const ingItem = await tx.masterItem.findUnique({ where: { id: ing.itemId } });
-          if (!ingItem) continue;
-          const usedQty = Math.round(ing.grossQty * ratio * 1000) / 1000;
-          if (ingItem.type === 'SEMI_FINISHED') {
-            const currentOutlet = ingItem.counterStock ?? ingItem.storeStock;
-            const nextOutlet = Math.max(0, Math.round((currentOutlet - usedQty) * 100) / 100);
-            await tx.masterItem.update({
-              where: { id: ingItem.id },
-              data: { counterStock: nextOutlet },
-            });
-          } else {
-            const nextStore = Math.max(0, Math.round((ingItem.storeStock - usedQty) * 100) / 100);
-            await tx.masterItem.update({
-              where: { id: ingItem.id },
-              data: { storeStock: nextStore },
-            });
-          }
-        }
-      }
+      await applyOrderLineStockDelta(tx, line.itemId, line.qty, tokenNo, false);
     }
 
     await syncStockActiveFlags(tx, { deactivateZeroStock: true });
@@ -372,32 +425,19 @@ ordersRouter.patch('/:id', async (req, res) => {
     if (!existing) return { error: 'NotFound' as const };
     if (existing.status === 'VOIDED') return { error: 'Voided' as const };
 
-    // 1. Restore stock for old items
+    // 1. Restore stock for old items (including BOM kitchen bases & raw materials)
     const reactivateMenuIds: string[] = [];
     const reactivatePrepIds: string[] = [];
     for (const line of existing.items) {
-      const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
-      if (!master) {
-        await applyExtraStockDelta(tx, line.itemId, line.qty, `Reverted ${existing.tokenNo} for Edit`, true, reactivatePrepIds);
-        continue;
-      }
-      reactivateMenuIds.push(master.id);
-      const restored = Math.round(((master.counterStock ?? 0) + line.qty) * 100) / 100;
-      await tx.masterItem.update({
-        where: { id: master.id },
-        data: { counterStock: restored },
-      });
-      await tx.stockTransaction.create({
-        data: {
-          itemId: master.id,
-          itemName: master.name,
-          type: 'SALE_RETURN',
-          quantityIn: line.qty,
-          quantityOut: 0,
-          balance: restored,
-          reference: `Reverted ${existing.tokenNo} for Edit`,
-        },
-      });
+      await applyOrderLineStockDelta(
+        tx,
+        line.itemId,
+        line.qty,
+        `Reverted ${existing.tokenNo} for Edit`,
+        true,
+        reactivateMenuIds,
+        reactivatePrepIds
+      );
     }
 
     await tx.posOrderItem.deleteMany({ where: { orderId: id } });
@@ -449,27 +489,7 @@ ordersRouter.patch('/:id', async (req, res) => {
     });
 
     for (const line of payload.items) {
-      const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
-      if (!master) {
-        await applyExtraStockDelta(tx, line.itemId, line.qty, updated.tokenNo, false);
-        continue;
-      }
-      const nextCounter = Math.max(0, (master.counterStock ?? master.storeStock) - line.qty);
-      await tx.masterItem.update({
-        where: { id: master.id },
-        data: { counterStock: nextCounter },
-      });
-      await tx.stockTransaction.create({
-        data: {
-          itemId: master.id,
-          itemName: master.name,
-          type: 'SALE',
-          quantityIn: 0,
-          quantityOut: line.qty,
-          balance: nextCounter,
-          reference: updated.tokenNo,
-        },
-      });
+      await applyOrderLineStockDelta(tx, line.itemId, line.qty, updated.tokenNo, false);
     }
 
     await syncStockActiveFlags(tx, {
@@ -561,62 +581,15 @@ ordersRouter.post('/:id/void', async (req, res) => {
     const reactivateMenuIds: string[] = [];
     const reactivatePrepIds: string[] = [];
     for (const line of existing.items) {
-      const master = await tx.masterItem.findUnique({ where: { id: line.itemId } });
-      if (!master) {
-        await applyExtraStockDelta(tx, line.itemId, line.qty, `Voided ${existing.tokenNo}`, true, reactivatePrepIds);
-        continue;
-      }
-      reactivateMenuIds.push(master.id);
-      const nextCounter = (master.counterStock ?? 0) + line.qty;
-      await tx.masterItem.update({
-        where: { id: master.id },
-        data: {
-          counterStock: nextCounter,
-          storeStock: master.storeStock + line.qty,
-        },
-      });
-
-      await tx.stockTransaction.create({
-        data: {
-          itemId: master.id,
-          itemName: master.name,
-          type: 'SALE_RETURN',
-          quantityIn: line.qty,
-          quantityOut: 0,
-          balance: nextCounter,
-          reference: `Voided ${existing.tokenNo}`,
-        },
-      });
-
-      const bom = await tx.recipeBom.findUnique({
-        where: { targetItemId: line.itemId },
-        include: { ingredients: true },
-      });
-      if (bom && bom.batchYieldQty > 0) {
-        const ratio = line.qty / bom.batchYieldQty;
-        for (const ing of bom.ingredients) {
-          const ingItem = await tx.masterItem.findUnique({ where: { id: ing.itemId } });
-          if (!ingItem) continue;
-          const restoreQty = Math.round(ing.grossQty * ratio * 1000) / 1000;
-          if (ingItem.type === 'SEMI_FINISHED') {
-            reactivatePrepIds.push(ingItem.id);
-            await tx.masterItem.update({
-              where: { id: ingItem.id },
-              data: {
-                counterStock:
-                  Math.round(((ingItem.counterStock ?? ingItem.storeStock) + restoreQty) * 100) / 100,
-              },
-            });
-          } else {
-            await tx.masterItem.update({
-              where: { id: ingItem.id },
-              data: {
-                storeStock: Math.round((ingItem.storeStock + restoreQty) * 100) / 100,
-              },
-            });
-          }
-        }
-      }
+      await applyOrderLineStockDelta(
+        tx,
+        line.itemId,
+        line.qty,
+        `Voided ${existing.tokenNo}`,
+        true,
+        reactivateMenuIds,
+        reactivatePrepIds
+      );
     }
 
     await syncStockActiveFlags(tx, {

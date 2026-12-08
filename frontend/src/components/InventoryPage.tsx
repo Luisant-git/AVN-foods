@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Package, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { isPackagingConsumable } from '../data/mockData';
+import { getAvailableMenuStock } from '../lib/inventory';
 import { ItemType, MasterItem } from '../types/erp';
 
 type StockTypeFilter = 'ALL' | ItemType | 'PACKAGING';
 
 export const InventoryPage: React.FC = () => {
-  const { items, stockTransactions, refreshStockTransactions, updateMasterItem, setActiveSection } =
+  const { items, boms, stockTransactions, refreshStockTransactions, updateMasterItem } =
     useErp();
   const [activeView, setActiveView] = useState<'STOCK' | 'LEDGER'>('STOCK');
   const [txTypeFilter, setTxTypeFilter] = useState<string>('ALL');
@@ -15,11 +16,14 @@ export const InventoryPage: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<StockTypeFilter>('ALL');
   const [onlyLow, setOnlyLow] = useState(false);
 
-  // Manual Stock Adjustment Modal state
+  // Manual Stock Adjustment Modal state (Wastage & Physical Audit only; incoming stock comes from Purchase Master & GRN)
   const [adjustTarget, setAdjustTarget] = useState<MasterItem | null>(null);
-  const [adjustMode, setAdjustMode] = useState<'ADD' | 'DEDUCT' | 'SET'>('ADD');
-  const [adjustQty, setAdjustQty] = useState<number>(10);
+  const [adjustMode, setAdjustMode] = useState<'DEDUCT' | 'SET'>('DEDUCT');
+  const [adjustQty, setAdjustQty] = useState<number>(1);
   const [adjustCounterQty, setAdjustCounterQty] = useState<number>(0);
+
+  const getEffectiveStock = (item: MasterItem) =>
+    item.type === 'FINISHED_MENU' ? getAvailableMenuStock(item, items, boms) : item.storeStock;
 
   const stockItems = items.filter((i) => {
     if (typeFilter === 'PACKAGING') {
@@ -29,7 +33,7 @@ export const InventoryPage: React.FC = () => {
     } else if (typeFilter !== 'ALL' && i.type !== typeFilter) {
       return false;
     }
-    if (onlyLow && i.storeStock > i.reorderLevel) return false;
+    if (onlyLow && getEffectiveStock(i) > i.reorderLevel) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
       if (
@@ -44,13 +48,20 @@ export const InventoryPage: React.FC = () => {
   });
 
   const totalInventoryValue = items.reduce((s, i) => s + i.storeStock * i.unitCost, 0);
-  const belowReorder = items.filter((i) => i.storeStock <= i.reorderLevel).length;
+  const belowReorder = items.filter((i) => getEffectiveStock(i) <= i.reorderLevel).length;
 
   const openAdjustModal = (item: MasterItem) => {
     setAdjustTarget(item);
-    setAdjustMode('ADD');
-    setAdjustQty(10);
+    setAdjustMode('DEDUCT');
+    setAdjustQty(1);
     setAdjustCounterQty(item.counterStock ?? 0);
+  };
+
+  const targetUsesKitchenBase = (item: MasterItem) => {
+    const bom = boms.find((b) => b.targetItemId === item.id);
+    return Boolean(
+      bom?.ingredients.some((ing) => items.find((i) => i.id === ing.itemId)?.type === 'SEMI_FINISHED')
+    );
   };
 
   const handleSaveAdjustment = async (e: React.FormEvent) => {
@@ -59,15 +70,18 @@ export const InventoryPage: React.FC = () => {
 
     const delta = Math.max(0, adjustQty);
     const nextStore =
-      adjustMode === 'ADD'
-        ? Math.round((adjustTarget.storeStock + delta) * 100) / 100
-        : adjustMode === 'DEDUCT'
-          ? Math.max(0, Math.round((adjustTarget.storeStock - delta) * 100) / 100)
-          : Math.max(0, delta);
+      adjustMode === 'DEDUCT'
+        ? Math.max(0, Math.round((adjustTarget.storeStock - delta) * 100) / 100)
+        : Math.max(0, delta);
+
+    const isKitchenLinkedMenu =
+      adjustTarget.type === 'FINISHED_MENU' && targetUsesKitchenBase(adjustTarget);
 
     await updateMasterItem(adjustTarget.id, {
       storeStock: nextStore,
-      ...(adjustTarget.type === 'FINISHED_MENU' ? { counterStock: Math.max(0, adjustCounterQty) } : {}),
+      ...(adjustTarget.type === 'FINISHED_MENU' && !isKitchenLinkedMenu
+        ? { counterStock: Math.max(0, adjustCounterQty) }
+        : {}),
     });
     setAdjustTarget(null);
   };
@@ -86,14 +100,23 @@ export const InventoryPage: React.FC = () => {
           <p className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">{items.length}</p>
         </div>
         <div className="rounded-none border border-amber-200 bg-amber-50/50 p-5">
-          <span className="text-xs font-semibold text-amber-800">Below Reorder Level</span>
-          <div className="mt-2 flex items-center justify-between">
+          <span className="text-xs font-semibold text-amber-800">Low Stock Reminder</span>
+          <div className="mt-2 flex items-center justify-between gap-2">
             <p className="text-2xl font-extrabold text-amber-900 tabular-nums">{belowReorder}</p>
             <button
-              onClick={() => setActiveSection('procurement')}
-              className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+              type="button"
+              onClick={() => {
+                setActiveView('STOCK');
+                setOnlyLow((prev) => !prev);
+              }}
+              className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                onlyLow
+                  ? 'bg-amber-600 text-white hover:bg-amber-700'
+                  : 'border border-amber-300 bg-white text-amber-800 hover:bg-amber-100'
+              }`}
             >
-              Raise GRN
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {onlyLow ? 'Showing Low Stock' : belowReorder > 0 ? 'View Low Stock' : 'All Optimal'}
             </button>
           </div>
         </div>
@@ -283,7 +306,7 @@ export const InventoryPage: React.FC = () => {
               }`}
             >
               <AlertTriangle className="h-3.5 w-3.5" />
-              Reorder Alerts Only
+              Low Stock Reminder Only
             </button>
           </div>
         </div>
@@ -304,7 +327,9 @@ export const InventoryPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {stockItems.map((item) => {
-                const isLow = item.storeStock <= item.reorderLevel;
+                const effectiveStock = getEffectiveStock(item);
+                const isOut = effectiveStock <= 0;
+                const isLow = effectiveStock > 0 && effectiveStock <= item.reorderLevel;
                 return (
                   <tr key={item.id} className="hover:bg-slate-50/70">
                     <td className="py-3">
@@ -323,8 +348,8 @@ export const InventoryPage: React.FC = () => {
                       {item.storeStock} {item.uom.issueUnit}
                     </td>
                     <td className="py-3 text-right font-semibold text-slate-600 tabular-nums">
-                      {item.type === 'FINISHED_MENU' && item.counterStock !== undefined
-                        ? `${item.counterStock} ${item.uom.sellUnit ?? item.uom.issueUnit}`
+                      {item.type === 'FINISHED_MENU'
+                        ? `${effectiveStock} ${item.uom.sellUnit ?? item.uom.issueUnit}`
                         : '—'}
                     </td>
                     <td className="py-3 text-right text-slate-500 tabular-nums">
@@ -334,10 +359,15 @@ export const InventoryPage: React.FC = () => {
                       ₹{Math.round(item.storeStock * item.unitCost).toLocaleString('en-IN')}
                     </td>
                     <td className="py-3 text-right">
-                      {isLow ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
+                      {isOut ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
                           <AlertTriangle className="h-3 w-3" />
-                          Reorder
+                          Out of Stock
+                        </span>
+                      ) : isLow ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
+                          <AlertTriangle className="h-3 w-3" />
+                          Low Stock
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
@@ -347,25 +377,14 @@ export const InventoryPage: React.FC = () => {
                       )}
                     </td>
                     <td className="py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openAdjustModal(item)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                        >
-                          <SlidersHorizontal className="h-3 w-3" />
-                          Adjust
-                        </button>
-                        {isLow && (
-                          <button
-                            type="button"
-                            onClick={() => setActiveSection('procurement')}
-                            className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
-                          >
-                            Restock
-                          </button>
-                        )}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openAdjustModal(item)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                        Adjust
+                      </button>
                     </td>
                   </tr>
                 );
@@ -409,10 +428,15 @@ export const InventoryPage: React.FC = () => {
             </div>
 
             <div className="mt-4 space-y-3 text-xs">
-              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600">
+                New stock comes from{' '}
+                <span className="font-bold text-slate-800">Purchase Master &amp; GRN Invoices</span>{' '}
+                (or Kitchen Dispatch). Use this only for wastage or physical stock audit.
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
                 {(
                   [
-                    { id: 'ADD', label: '+ Stock In' },
                     { id: 'DEDUCT', label: '- Wastage' },
                     { id: 'SET', label: '= Set Exact' },
                   ] as const
@@ -422,7 +446,11 @@ export const InventoryPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setAdjustMode(m.id);
-                      if (m.id === 'SET') setAdjustQty(adjustTarget.storeStock);
+                      if (m.id === 'SET') {
+                        setAdjustQty(adjustTarget.storeStock);
+                      } else {
+                        setAdjustQty(1);
+                      }
                     }}
                     className={`rounded-lg py-1.5 font-bold transition ${
                       adjustMode === m.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
@@ -437,7 +465,7 @@ export const InventoryPage: React.FC = () => {
                 <label className="font-bold text-slate-700">
                   {adjustMode === 'SET'
                     ? `New Store Stock (${adjustTarget.uom.issueUnit})`
-                    : `Quantity to ${adjustMode === 'ADD' ? 'Add' : 'Deduct'} (${adjustTarget.uom.issueUnit})`}
+                    : `Wastage / Deduct Qty (${adjustTarget.uom.issueUnit})`}
                 </label>
                 <input
                   type="number"
@@ -449,20 +477,33 @@ export const InventoryPage: React.FC = () => {
                 />
               </div>
 
-              {adjustTarget.type === 'FINISHED_MENU' && (
-                <div>
-                  <label className="font-bold text-slate-700">
-                    Counter Ready Stock ({adjustTarget.uom.sellUnit ?? adjustTarget.uom.issueUnit})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={adjustCounterQty}
-                    onChange={(e) => setAdjustCounterQty(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
-                  />
-                </div>
-              )}
+              {adjustTarget.type === 'FINISHED_MENU' &&
+                (targetUsesKitchenBase(adjustTarget) ? (
+                  <div>
+                    <label className="font-bold text-slate-700">
+                      Counter Stock ({adjustTarget.uom.sellUnit ?? adjustTarget.uom.issueUnit})
+                    </label>
+                    <div className="mt-1 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 font-extrabold text-emerald-800 tabular-nums">
+                      <span>{getAvailableMenuStock(adjustTarget, items, boms)}</span>
+                      <span className="text-[10px] font-bold uppercase text-emerald-700">
+                        From Kitchen Stock
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="font-bold text-slate-700">
+                      Counter Ready Stock ({adjustTarget.uom.sellUnit ?? adjustTarget.uom.issueUnit})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={adjustCounterQty}
+                      onChange={(e) => setAdjustCounterQty(Number(e.target.value))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                    />
+                  </div>
+                ))}
             </div>
 
             <div className="mt-5 flex justify-end gap-2">

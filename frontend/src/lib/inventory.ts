@@ -54,25 +54,25 @@ export function getAvailableMenuStock(
   allItems: MasterItem[],
   boms: RecipeBom[]
 ): number {
-  const directStock = menuItem.counterStock ?? 0;
-  if (directStock <= 0) return 0;
-
+  const directStock = Math.max(0, menuItem.counterStock ?? 0);
   const bom = boms.find((b) => b.targetItemId === menuItem.id);
   if (!bom || bom.batchYieldQty <= 0 || bom.ingredients.length === 0) {
     return directStock;
   }
 
-  let cap = directStock;
+  let hasLinkedPrepBase = false;
+  let prepCap = Number.POSITIVE_INFINITY;
   for (const ing of bom.ingredients) {
     if (ing.grossQty <= 0) continue;
     const ingItem = allItems.find((i) => i.id === ing.itemId);
     if (!ingItem || ingItem.type !== 'SEMI_FINISHED') continue;
+    hasLinkedPrepBase = true;
     const availableBase = ingItem.counterStock ?? ingItem.storeStock;
     const maxServingsFromBase = Math.floor((availableBase * bom.batchYieldQty) / ing.grossQty);
-    cap = Math.min(cap, Math.max(0, maxServingsFromBase));
+    prepCap = Math.min(prepCap, Math.max(0, maxServingsFromBase));
   }
 
-  return cap;
+  return hasLinkedPrepBase ? prepCap : directStock;
 }
 
 /**

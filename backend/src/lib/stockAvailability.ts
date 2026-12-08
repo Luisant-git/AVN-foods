@@ -9,22 +9,26 @@ function computeMenuAvailableServings(
   allItemsById: Map<string, { type: string; counterStock: number | null; storeStock: number }>,
   bom?: { batchYieldQty: number; ingredients: { itemId: string; grossQty: number }[] }
 ): number {
-  const directStock = menuItem.counterStock ?? 0;
-  if (directStock <= 0) return 0;
+  const directStock = Math.max(0, menuItem.counterStock ?? 0);
   if (!bom || bom.batchYieldQty <= 0 || bom.ingredients.length === 0) {
     return directStock;
   }
 
-  let cap = directStock;
+  let hasLinkedPrepBase = false;
+  let prepCap = Number.POSITIVE_INFINITY;
   for (const ing of bom.ingredients) {
     if (ing.grossQty <= 0) continue;
     const ingItem = allItemsById.get(ing.itemId);
     if (!ingItem || ingItem.type !== 'SEMI_FINISHED') continue;
+    hasLinkedPrepBase = true;
     const baseAvail = ingItem.counterStock ?? ingItem.storeStock;
     const maxFromBase = Math.floor((baseAvail * bom.batchYieldQty) / ing.grossQty);
-    cap = Math.min(cap, Math.max(0, maxFromBase));
+    prepCap = Math.min(prepCap, Math.max(0, maxFromBase));
   }
-  return cap;
+
+  // Kitchen-prep dishes derive live availability directly from linked Outlet Received Stock
+  // instead of being capped by a manual Menu opening stock value.
+  return hasLinkedPrepBase ? prepCap : directStock;
 }
 
 /**
