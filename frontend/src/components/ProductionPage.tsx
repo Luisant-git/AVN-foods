@@ -62,245 +62,242 @@ const SearchableDropdown: React.FC<{
   compact = false,
   searchable,
 }) => {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [pos, setPos] = useState<{ top: number; left: number; width: number; openUp: boolean }>({
-    top: 0,
-    left: 0,
-    width: 280,
-    openUp: false,
-  });
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const selected = options.find((o) => o.value === value);
-
-  const updatePosition = () => {
-    if (!btnRef.current) return;
-    const rect = btnRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 280 && rect.top > 280;
-    setPos({
-      top: openUp ? rect.top - 6 : rect.bottom + 6,
-      left: Math.max(12, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 300) - 12)),
-      width: Math.max(rect.width, 300),
-      openUp,
+    const [open, setOpen] = useState(false);
+    const [search, setSearch] = useState('');
+    const [pos, setPos] = useState<{ top: number; left: number; width: number; openUp: boolean }>({
+      top: 0,
+      left: 0,
+      width: 280,
+      openUp: false,
     });
-  };
+    const btnRef = useRef<HTMLButtonElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    updatePosition();
-    const handleOutside = (e: MouseEvent) => {
-      if (
-        menuRef.current?.contains(e.target as Node) ||
-        btnRef.current?.contains(e.target as Node)
-      ) {
-        return;
+    const selected = options.find((o) => o.value === value);
+
+    const updatePosition = () => {
+      if (!btnRef.current) return;
+      const rect = btnRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < 280 && rect.top > 280;
+      setPos({
+        top: openUp ? rect.top - 6 : rect.bottom + 6,
+        left: Math.max(12, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 300) - 12)),
+        width: Math.max(rect.width, 300),
+        openUp,
+      });
+    };
+
+    useEffect(() => {
+      if (!open) return;
+      updatePosition();
+      const handleOutside = (e: MouseEvent) => {
+        if (
+          menuRef.current?.contains(e.target as Node) ||
+          btnRef.current?.contains(e.target as Node)
+        ) {
+          return;
+        }
+        setOpen(false);
+      };
+      const handleKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') setOpen(false);
+      };
+      const handleScroll = () => updatePosition();
+      document.addEventListener('mousedown', handleOutside);
+      document.addEventListener('keydown', handleKey);
+      window.addEventListener('scroll', handleScroll, true);
+      window.addEventListener('resize', handleScroll);
+      return () => {
+        document.removeEventListener('mousedown', handleOutside);
+        document.removeEventListener('keydown', handleKey);
+        window.removeEventListener('scroll', handleScroll, true);
+        window.removeEventListener('resize', handleScroll);
+      };
+    }, [open]);
+
+    const showSearch = searchable ?? options.length > 4;
+
+    const filtered = useMemo(() => {
+      const q = search.trim().toLowerCase();
+      if (!showSearch || !q) return options;
+      return options.filter(
+        (o) =>
+          o.label.toLowerCase().includes(q) ||
+          (o.subLabel ?? '').toLowerCase().includes(q) ||
+          (o.group ?? '').toLowerCase().includes(q)
+      );
+    }, [options, search, showSearch]);
+
+    const groups = useMemo(() => {
+      const map = new Map<string, DropdownOption[]>();
+      for (const opt of filtered) {
+        const g = opt.group ?? '';
+        const arr = map.get(g) ?? [];
+        arr.push(opt);
+        map.set(g, arr);
       }
-      setOpen(false);
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    const handleScroll = () => updatePosition();
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleKey);
-    window.addEventListener('scroll', handleScroll, true);
-    window.addEventListener('resize', handleScroll);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleKey);
-      window.removeEventListener('scroll', handleScroll, true);
-      window.removeEventListener('resize', handleScroll);
-    };
-  }, [open]);
+      return Array.from(map.entries());
+    }, [filtered]);
 
-  const showSearch = searchable ?? options.length > 4;
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!showSearch || !q) return options;
-    return options.filter(
-      (o) =>
-        o.label.toLowerCase().includes(q) ||
-        (o.subLabel ?? '').toLowerCase().includes(q) ||
-        (o.group ?? '').toLowerCase().includes(q)
-    );
-  }, [options, search, showSearch]);
-
-  const groups = useMemo(() => {
-    const map = new Map<string, DropdownOption[]>();
-    for (const opt of filtered) {
-      const g = opt.group ?? '';
-      const arr = map.get(g) ?? [];
-      arr.push(opt);
-      map.set(g, arr);
-    }
-    return Array.from(map.entries());
-  }, [filtered]);
-
-  return (
-    <>
-      <button
-        ref={btnRef}
-        type="button"
-        onClick={() => {
-          setSearch('');
-          setOpen((prev) => !prev);
-        }}
-        className={`flex w-full items-center justify-between gap-2 rounded-xl border-2 bg-white text-left transition ${
-          open ? 'border-[#FF5A1F] ring-2 ring-orange-500/15' : 'border-slate-300 hover:border-[#FF5A1F]'
-        } ${compact ? 'h-10 px-2.5' : 'h-11 px-3.5'}`}
-      >
-        <span className="flex min-w-0 items-center gap-2.5">
-          {selected?.artworkItem ? (
-            <DishArtwork
-              item={selected.artworkItem}
-              className={compact ? 'h-6 w-6 shrink-0 rounded-md' : 'h-7 w-7 shrink-0 rounded-lg'}
-            />
-          ) : selected?.iconType === 'customer' ? (
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-[#FF5A1F]">
-              <User className="h-3.5 w-3.5" />
+    return (
+      <>
+        <button
+          ref={btnRef}
+          type="button"
+          onClick={() => {
+            setSearch('');
+            setOpen((prev) => !prev);
+          }}
+          className={`flex w-full items-center justify-between gap-2 rounded-xl border-2 bg-white text-left transition ${open ? 'border-[#FF5A1F] ring-2 ring-orange-500/15' : 'border-slate-300 hover:border-[#FF5A1F]'
+            } ${compact ? 'h-10 px-2.5' : 'h-11 px-3.5'}`}
+        >
+          <span className="flex min-w-0 items-center gap-2.5">
+            {selected?.artworkItem ? (
+              <DishArtwork
+                item={selected.artworkItem}
+                className={compact ? 'h-6 w-6 shrink-0 rounded-md' : 'h-7 w-7 shrink-0 rounded-lg'}
+              />
+            ) : selected?.iconType === 'customer' ? (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-[#FF5A1F]">
+                <User className="h-3.5 w-3.5" />
+              </span>
+            ) : selected?.iconType === 'outlet' ? (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                <Store className="h-3.5 w-3.5" />
+              </span>
+            ) : null}
+            <span className="min-w-0">
+              <span
+                className={`block truncate text-xs ${selected ? 'font-extrabold text-slate-950' : 'font-semibold text-slate-400'
+                  }`}
+              >
+                {selected?.label ?? placeholder}
+              </span>
+              {!compact && selected?.subLabel && (
+                <span className="block truncate text-[10px] font-semibold text-slate-500">
+                  {selected.subLabel}
+                </span>
+              )}
             </span>
-          ) : selected?.iconType === 'outlet' ? (
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-              <Store className="h-3.5 w-3.5" />
-            </span>
-          ) : null}
-          <span className="min-w-0">
-            <span
-              className={`block truncate text-xs ${
-                selected ? 'font-extrabold text-slate-950' : 'font-semibold text-slate-400'
-              }`}
-            >
-              {selected?.label ?? placeholder}
-            </span>
-            {!compact && selected?.subLabel && (
-              <span className="block truncate text-[10px] font-semibold text-slate-500">
-                {selected.subLabel}
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            {selected?.badge && (
+              <span className="hidden rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 sm:inline-block">
+                {selected.badge}
               </span>
             )}
+            <ChevronDown
+              className={`h-4 w-4 text-slate-500 transition-transform ${open ? 'rotate-180 text-[#FF5A1F]' : ''}`}
+            />
           </span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {selected?.badge && (
-            <span className="hidden rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 sm:inline-block">
-              {selected.badge}
-            </span>
-          )}
-          <ChevronDown
-            className={`h-4 w-4 text-slate-500 transition-transform ${open ? 'rotate-180 text-[#FF5A1F]' : ''}`}
-          />
-        </span>
-      </button>
+        </button>
 
-      {open && (
-        <div
-          ref={menuRef}
-          style={{
-            position: 'fixed',
-            top: pos.openUp ? undefined : pos.top,
-            bottom: pos.openUp ? window.innerHeight - pos.top : undefined,
-            left: pos.left,
-            width: pos.width,
-            zIndex: 70,
-          }}
-          className="overflow-hidden rounded-2xl border-2 border-slate-200 bg-white shadow-2xl"
-        >
-          {showSearch && (
-            <div className="border-b border-slate-100 bg-slate-50 p-2.5">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  autoFocus
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={searchPlaceholder}
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-8 text-xs font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:border-[#FF5A1F] focus:outline-none"
-                />
+        {open && (
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              top: pos.openUp ? undefined : pos.top,
+              bottom: pos.openUp ? window.innerHeight - pos.top : undefined,
+              left: pos.left,
+              width: pos.width,
+              zIndex: 70,
+            }}
+            className="overflow-hidden rounded-2xl border-2 border-slate-200 bg-white shadow-2xl"
+          >
+            {showSearch && (
+              <div className="border-b border-slate-100 bg-slate-50 p-2.5">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={searchPlaceholder}
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-8 text-xs font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:border-[#FF5A1F] focus:outline-none"
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="max-h-64 overflow-y-auto p-1.5">
-            {groups.length === 0 ? (
-              <p className="px-3 py-4 text-center text-xs font-semibold text-slate-400">
-                No matching options found
-              </p>
-            ) : (
-              groups.map(([groupName, groupOpts]) => (
-                <div key={groupName || 'default'} className="mb-1 last:mb-0">
-                  {groupName && (
-                    <p className="px-2.5 pt-2 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                      {groupName}
-                    </p>
-                  )}
-                  <div className="space-y-0.5">
-                    {groupOpts.map((opt) => {
-                      const isActive = opt.value === value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => {
-                            onChange(opt.value);
-                            setOpen(false);
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition ${
-                            isActive
+            <div className="max-h-64 overflow-y-auto p-1.5">
+              {groups.length === 0 ? (
+                <p className="px-3 py-4 text-center text-xs font-semibold text-slate-400">
+                  No matching options found
+                </p>
+              ) : (
+                groups.map(([groupName, groupOpts]) => (
+                  <div key={groupName || 'default'} className="mb-1 last:mb-0">
+                    {groupName && (
+                      <p className="px-2.5 pt-2 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                        {groupName}
+                      </p>
+                    )}
+                    <div className="space-y-0.5">
+                      {groupOpts.map((opt) => {
+                        const isActive = opt.value === value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => {
+                              onChange(opt.value);
+                              setOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition ${isActive
                               ? 'bg-orange-50 text-[#FF5A1F]'
                               : 'text-slate-800 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            {opt.artworkItem ? (
-                              <DishArtwork
-                                item={opt.artworkItem}
-                                className="h-7 w-7 shrink-0 rounded-lg"
-                              />
-                            ) : opt.iconType === 'customer' ? (
-                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-[#FF5A1F]">
-                                <User className="h-3.5 w-3.5" />
+                              }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              {opt.artworkItem ? (
+                                <DishArtwork
+                                  item={opt.artworkItem}
+                                  className="h-7 w-7 shrink-0 rounded-lg"
+                                />
+                              ) : opt.iconType === 'customer' ? (
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-[#FF5A1F]">
+                                  <User className="h-3.5 w-3.5" />
+                                </span>
+                              ) : opt.iconType === 'outlet' ? (
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                                  <Store className="h-3.5 w-3.5" />
+                                </span>
+                              ) : null}
+                              <span className="min-w-0">
+                                <span className="block truncate text-xs font-extrabold text-slate-950">
+                                  {opt.label}
+                                </span>
+                                {opt.subLabel && (
+                                  <span className="block truncate text-[11px] font-semibold text-slate-500">
+                                    {opt.subLabel}
+                                  </span>
+                                )}
                               </span>
-                            ) : opt.iconType === 'outlet' ? (
-                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                                <Store className="h-3.5 w-3.5" />
-                              </span>
-                            ) : null}
-                            <span className="min-w-0">
-                              <span className="block truncate text-xs font-extrabold text-slate-950">
-                                {opt.label}
-                              </span>
-                              {opt.subLabel && (
-                                <span className="block truncate text-[11px] font-semibold text-slate-500">
-                                  {opt.subLabel}
+                            </span>
+                            <span className="flex shrink-0 items-center gap-2">
+                              {opt.badge && (
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                  {opt.badge}
                                 </span>
                               )}
+                              {isActive && <Check className="h-4 w-4 text-[#FF5A1F]" />}
                             </span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-2">
-                            {opt.badge && (
-                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                {opt.badge}
-                              </span>
-                            )}
-                            {isActive && <Check className="h-4 w-4 text-[#FF5A1F]" />}
-                          </span>
-                        </button>
-                      );
-                    })}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))
-            )}
+                ))
+              )}
+            </div>
           </div>
-        </div>
-      )}
-    </>
-  );
-};
+        )}
+      </>
+    );
+  };
 
 export const ProductionPage: React.FC = () => {
   const {
@@ -323,7 +320,26 @@ export const ProductionPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | BatchStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
+  const [toast, setToast] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const showToast = (message: string, type: 'error' | 'success' = 'error') => {
+    setToast({ type, message });
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Single kitchen prepared items pulled directly from Kitchen Prep Master (SEMI_FINISHED only)
   const targetCandidates = useMemo(
@@ -396,7 +412,8 @@ export const ProductionPage: React.FC = () => {
         .map((ing) => {
           const mat = storeRawCandidates.find((s) => s.id === ing.itemId);
           if (!mat) return null;
-          const grossWeight = Math.round(ing.grossQty * scale * 100) / 100;
+          const rawWeight = Math.round(ing.grossQty * scale * 100) / 100;
+          const grossWeight = Math.min(rawWeight, mat.storeStock);
           const trimWastage = Math.round(grossWeight * (ing.trimLossPct / 100) * 100) / 100;
           return {
             itemId: ing.itemId,
@@ -407,12 +424,39 @@ export const ProductionPage: React.FC = () => {
         .filter((r): r is DraftIssueLine => r !== null);
       if (bomRows.length > 0) return bomRows;
     }
-    return [
-      { itemId: '', grossWeight: 0, trimWastage: 0 },
-    ];
+
+    // Fallback to most recent completed/dispatched batch recipe so past batches work as pre-built templates
+    const lastBatch = batches.find(
+      (b) => b.targetItemId === targetId && b.issuedMaterials.length > 0
+    );
+    if (lastBatch) {
+      const baseQty = lastBatch.plannedQty > 0 ? lastBatch.plannedQty : qty || 1;
+      const scale = qty > 0 && baseQty > 0 ? qty / baseQty : 1;
+      const presetRows = lastBatch.issuedMaterials
+        .map((m) => {
+          const mat = storeRawCandidates.find((s) => s.id === m.itemId);
+          if (!mat || mat.storeStock <= 0) return null;
+          const scaledGross = Math.round(m.grossWeight * scale * 100) / 100;
+          const grossWeight = Math.min(scaledGross, mat.storeStock);
+          const scaledTrim = Math.round(m.trimWastage * scale * 100) / 100;
+          return {
+            itemId: m.itemId,
+            grossWeight,
+            trimWastage: Math.min(scaledTrim, grossWeight),
+          };
+        })
+        .filter((r): r is DraftIssueLine => r !== null);
+      if (presetRows.length > 0) return presetRows;
+    }
+
+    return [{ itemId: '', grossWeight: 0, trimWastage: 0 }];
   };
 
-  const openProductionEntry = async (presetTargetId?: string, presetQty?: number) => {
+  const openProductionEntry = async (
+    presetTargetId?: string,
+    presetQty?: number,
+    presetMaterials?: DraftIssueLine[]
+  ) => {
     setFeedback(null);
     setEditingBatchId(null);
     const firstNonComboBomTarget = boms.find((b) =>
@@ -424,7 +468,15 @@ export const ProductionPage: React.FC = () => {
       targetCandidates[0]?.id ||
       '';
     const matchingBom = boms.find((b) => b.targetItemId === chosenId);
-    const chosenQty = presetQty ?? matchingBom?.batchYieldQty ?? 50;
+    const lastMatchingBatch = batches.find((b) => b.targetItemId === chosenId);
+    const chosenItem = targetCandidates.find((c) => c.id === chosenId);
+    const chosenQty =
+      presetQty ??
+      matchingBom?.batchYieldQty ??
+      lastMatchingBatch?.plannedQty ??
+      (chosenItem && chosenItem.uom.purchaseToIssueFactor > 0
+        ? chosenItem.uom.purchaseToIssueFactor
+        : 50);
 
     setTargetItemId(chosenId);
     setPlannedQty(chosenQty);
@@ -433,7 +485,7 @@ export const ProductionPage: React.FC = () => {
     setCounterName((prev) =>
       prev === 'Customer' || prev === 'Outlet' ? prev : 'Outlet'
     );
-    setDraftMaterials(buildMaterialsFromBom(chosenId, chosenQty));
+    setDraftMaterials(presetMaterials ?? buildMaterialsFromBom(chosenId, chosenQty));
     setBatchCodeInput(`BATCH-${String(batches.length + 1).padStart(3, '0')}`);
     setShowEntryPage(true);
 
@@ -443,6 +495,31 @@ export const ProductionPage: React.FC = () => {
     } catch {
       // keep fallback sequential code
     }
+  };
+
+  const handleRepeatBatch = (batch: ProductionBatch) => {
+    const presetMaterials: DraftIssueLine[] = batch.issuedMaterials
+      .map((m) => {
+        const mat = storeRawCandidates.find((s) => s.id === m.itemId);
+        if (!mat || mat.storeStock <= 0) return null;
+        const grossWeight = Math.min(m.grossWeight, mat.storeStock);
+        return {
+          itemId: m.itemId,
+          grossWeight,
+          trimWastage: Math.min(m.trimWastage, grossWeight),
+        };
+      })
+      .filter((r): r is DraftIssueLine => r !== null);
+
+    void openProductionEntry(
+      batch.targetItemId,
+      batch.plannedQty,
+      presetMaterials.length > 0 ? presetMaterials : undefined
+    );
+    if (batch.counterName === 'Customer' || batch.counterName === 'Outlet') {
+      setCounterName(batch.counterName);
+    }
+    if (batch.notes) setNotesInput(batch.notes);
   };
 
   const openEditBatch = (batch: ProductionBatch) => {
@@ -467,7 +544,12 @@ export const ProductionPage: React.FC = () => {
 
   const handleTargetChange = (nextTargetId: string) => {
     const matchingBom = boms.find((b) => b.targetItemId === nextTargetId);
-    const nextQty = matchingBom?.batchYieldQty ?? plannedQty;
+    const nextItem = targetCandidates.find((c) => c.id === nextTargetId);
+    const nextQty =
+      matchingBom?.batchYieldQty ??
+      (nextItem && nextItem.uom.purchaseToIssueFactor > 0
+        ? nextItem.uom.purchaseToIssueFactor
+        : 50);
 
     setTargetItemId(nextTargetId);
     setPlannedQty(nextQty);
@@ -492,6 +574,18 @@ export const ProductionPage: React.FC = () => {
     ? boms.find((b) => b.targetItemId === selectedTargetItem.id)
     : undefined;
 
+  const getMaxAllowedForMaterial = (itemId: string) => {
+    const mat = storeRawCandidates.find((m) => m.id === itemId);
+    if (!mat) return 0;
+    const prevBatch = editingBatchId ? batches.find((b) => b.id === editingBatchId) : undefined;
+    const prevIssued = prevBatch
+      ? prevBatch.issuedMaterials
+        .filter((m) => m.itemId === itemId)
+        .reduce((s, m) => s + m.grossWeight, 0)
+      : 0;
+    return Math.round((mat.storeStock + prevIssued) * 100) / 100;
+  };
+
   const computedIssueSummary = useMemo(() => {
     let totalCost = 0;
     let validCount = 0;
@@ -503,13 +597,14 @@ export const ProductionPage: React.FC = () => {
       const netConsumed = Math.max(0, Math.round((row.grossWeight - row.trimWastage) * 100) / 100);
       const cost = mat ? Math.round(row.grossWeight * mat.unitCost * 100) / 100 : 0;
       const isValid = Boolean(mat) && row.grossWeight > 0;
-      const exceedsStock = Boolean(mat && row.grossWeight > mat.storeStock);
+      const maxAllowed = mat ? getMaxAllowedForMaterial(mat.id) : 0;
+      const exceedsStock = Boolean(mat && row.grossWeight > maxAllowed);
       if (exceedsStock) hasStockWarning = true;
       if (isValid) {
         totalCost += cost;
         validCount += 1;
       }
-      return { row, mat, itemName, unit, netConsumed, cost, isValid, exceedsStock };
+      return { row, mat, itemName, unit, netConsumed, cost, isValid, exceedsStock, maxAllowed };
     });
     return {
       rows,
@@ -541,7 +636,17 @@ export const ProductionPage: React.FC = () => {
       }));
 
     if (issuedMaterials.length === 0) {
-      setFeedback({ type: 'error', message: 'Add at least one raw material with gross weight > 0.' });
+      const msg = 'Add at least one raw material with gross weight > 0.';
+      setFeedback({ type: 'error', message: msg });
+      showToast(msg, 'error');
+      return;
+    }
+
+    const overRow = computedIssueSummary.rows.find((r) => r.exceedsStock && r.mat);
+    if (overRow && overRow.mat) {
+      const msg = `Cannot exceed store stock! ${overRow.mat.name} has only ${overRow.maxAllowed} ${overRow.unit} available.`;
+      setFeedback({ type: 'error', message: msg });
+      showToast(msg, 'error');
       return;
     }
 
@@ -668,6 +773,19 @@ export const ProductionPage: React.FC = () => {
   if (showEntryPage) {
     return (
       <form onSubmit={handleCreateBatch} className="space-y-5">
+        {toast && (
+          <div className="fixed top-5 right-5 z-[100] flex max-w-sm items-center gap-2.5 rounded-2xl border border-rose-200 bg-rose-600 px-4 py-3 text-xs font-bold text-white shadow-2xl">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="flex-1">{toast.message}</span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         {/* Clean Top Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-none border border-[#E5E7EB] bg-white px-5 py-3.5">
           <div className="flex flex-wrap items-center gap-3">
@@ -705,11 +823,10 @@ export const ProductionPage: React.FC = () => {
 
         {feedback && (
           <div
-            className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-bold ${
-              feedback.type === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-800'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-            }`}
+            className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-bold ${feedback.type === 'error'
+              ? 'border-rose-200 bg-rose-50 text-rose-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}
           >
             <span>{feedback.message}</span>
             <button type="button" onClick={() => setFeedback(null)} className="p-0.5">
@@ -834,7 +951,43 @@ export const ProductionPage: React.FC = () => {
         <div className="overflow-hidden rounded-none border border-[#E5E7EB] bg-white text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-50/70 px-5 py-3">
             <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-emerald-700" />
+              Item Master & BOM
+              Manage Raw Materials, Packaging & standardized BOM Recipes (composing ingredients or single preps into combos).
+
+              Raw & Packaging (5)
+              BOM / Recipes (2)
+              Add BOM Recipe
+              All Recipes (2)
+              Central Kitchen Prep (0)
+              Menu & Combos (2)
+              Search recipe or ingredient...
+
+              VADAI SINGLE
+              Menu / Combo
+              Per 1 Pcs · Auto-deducts Kitchen Prep & Packaging
+
+              Cost / Pcs
+
+              ₹0.00
+
+              Sell: ₹10
+
+              Kitchen Prep / Packaging	Qty Used	Est. Cost
+              ULUNDHU VADAI	1 Pcs	₹0.00
+
+              ULUNDHU VADAI WITH CHATNI
+              Menu / Combo
+              Per 1 Plate · Auto-deducts Kitchen Prep & Packaging
+
+              Cost / Plate
+
+              ₹0.00
+
+              Sell: ₹25
+
+              Kitchen Prep / Packaging	Qty Used	Est. Cost
+              ULUNDHU VADAI	1 Pcs	₹0.00
+              WHWR I ADD COST FOR THIS ?              <Layers className="h-4 w-4 text-emerald-700" />
               <div>
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
                   2. Issued Raw Materials (Intakes) &amp; Trim Loss ({draftMaterials.length})
@@ -860,13 +1013,33 @@ export const ProductionPage: React.FC = () => {
               )}
               <button
                 type="button"
-                onClick={() =>
+                disabled={
+                  storeRawCandidates.length === 0 ||
+                  storeRawCandidates.every(
+                    (m) => getMaxAllowedForMaterial(m.id) <= 0 || draftMaterials.some((d) => d.itemId === m.id)
+                  )
+                }
+                onClick={() => {
+                  if (computedIssueSummary.hasStockWarning) {
+                    showToast('Fix raw material quantity exceeding store stock before adding more items.', 'error');
+                    return;
+                  }
+                  const nextMat = storeRawCandidates.find(
+                    (m) =>
+                      getMaxAllowedForMaterial(m.id) > 0 &&
+                      !draftMaterials.some((r) => r.itemId === m.id)
+                  );
+                  if (!nextMat) {
+                    showToast('No remaining in-stock raw materials in Central Store.', 'error');
+                    return;
+                  }
+                  const maxAllowed = getMaxAllowedForMaterial(nextMat.id);
                   setDraftMaterials((prev) => [
                     ...prev,
-                    { itemId: '', grossWeight: 0, trimWastage: 0 },
-                  ])
-                }
-                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-emerald-700"
+                    { itemId: nextMat.id, grossWeight: Math.min(1, maxAllowed), trimWastage: 0 },
+                  ]);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Material
@@ -890,7 +1063,7 @@ export const ProductionPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {computedIssueSummary.rows.map(({ row, mat, unit, netConsumed, cost, exceedsStock }, idx) => (
+                  {computedIssueSummary.rows.map(({ row, mat, unit, netConsumed, cost, exceedsStock, maxAllowed }, idx) => (
                     <tr key={`${row.itemId || 'empty'}-${idx}`} className="hover:bg-slate-50/70">
                       <td className="px-3 py-2.5 font-bold text-slate-400 tabular-nums">
                         {idx + 1}
@@ -902,27 +1075,54 @@ export const ProductionPage: React.FC = () => {
                           placeholder="Select Raw Material from Store..."
                           searchPlaceholder="Search Central Store Raw Material..."
                           onChange={(nextId) => {
+                            const chosen = storeRawCandidates.find((m) => m.id === nextId);
+                            const nextMax = chosen ? getMaxAllowedForMaterial(chosen.id) : 0;
+                            if (chosen && nextMax <= 0) {
+                              showToast(
+                                `${chosen.name} is Out of Stock (0 ${chosen.uom.issueUnit}). Restock via Purchase Master first.`,
+                                'error'
+                              );
+                              return;
+                            }
                             setDraftMaterials((prev) =>
-                              prev.map((r, i) =>
-                                i === idx
-                                  ? {
-                                      ...r,
-                                      itemId: nextId,
-                                    }
-                                  : r
-                              )
+                              prev.map((r, i) => {
+                                if (i !== idx) return r;
+                                const nextWeight =
+                                  r.grossWeight > nextMax
+                                    ? nextMax
+                                    : r.grossWeight === 0
+                                      ? Math.min(1, nextMax)
+                                      : r.grossWeight;
+                                if (r.grossWeight > nextMax) {
+                                  showToast(
+                                    `${chosen?.name} max available store stock is ${nextMax} ${chosen?.uom.issueUnit}. Adjusted automatically.`,
+                                    'error'
+                                  );
+                                }
+                                return {
+                                  ...r,
+                                  itemId: nextId,
+                                  grossWeight: nextWeight,
+                                };
+                              })
                             );
                           }}
-                          options={storeRawCandidates.map((m) => ({
-                            value: m.id,
-                            label: m.name,
-                            subLabel: `${m.sku} · Stock: ${m.storeStock} ${m.uom.issueUnit} · ₹${m.unitCost}/${m.uom.issueUnit}`,
-                            group: m.category,
-                          }))}
+                          options={storeRawCandidates
+                            .filter(
+                              (m) =>
+                                m.id === row.itemId ||
+                                !draftMaterials.some((d) => d.itemId === m.id)
+                            )
+                            .map((m) => ({
+                              value: m.id,
+                              label: m.storeStock <= 0 ? `${m.name} (Out of Stock)` : m.name,
+                              subLabel: `${m.sku} · Stock: ${m.storeStock} ${m.uom.issueUnit} · ₹${m.unitCost}/${m.uom.issueUnit}`,
+                              group: m.category,
+                            }))}
                         />
                         {exceedsStock && mat && (
-                          <p className="mt-1 text-[10px] font-bold text-amber-700">
-                            Exceeds current store stock ({mat.storeStock} {unit})
+                          <p className="mt-1 text-[10px] font-bold text-rose-700">
+                            Exceeds store stock (Max: {maxAllowed} {unit})
                           </p>
                         )}
                       </td>
@@ -931,18 +1131,27 @@ export const ProductionPage: React.FC = () => {
                           type="number"
                           min={0.1}
                           step="0.1"
+                          max={mat ? maxAllowed : undefined}
                           placeholder="0"
                           value={row.grossWeight === 0 ? '' : row.grossWeight}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const entered = Math.max(0, Number(e.target.value) || 0);
+                            if (mat && entered > maxAllowed) {
+                              showToast(
+                                `Stock exceeded! ${mat.name} has only ${maxAllowed} ${unit} in Central Store.`,
+                                'error'
+                              );
+                              setDraftMaterials((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, grossWeight: maxAllowed } : r))
+                              );
+                              return;
+                            }
                             setDraftMaterials((prev) =>
-                              prev.map((r, i) =>
-                                i === idx ? { ...r, grossWeight: Math.max(0, Number(e.target.value) || 0) } : r
-                              )
-                            )
-                          }
-                          className={`w-full rounded-lg border px-2.5 py-1.5 text-right font-bold text-slate-900 placeholder:font-semibold placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none ${
-                            exceedsStock ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-slate-50'
-                          }`}
+                              prev.map((r, i) => (i === idx ? { ...r, grossWeight: entered } : r))
+                            );
+                          }}
+                          className={`w-full rounded-lg border px-2.5 py-1.5 text-right font-bold text-slate-900 placeholder:font-semibold placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none ${exceedsStock ? 'border-rose-400 bg-rose-50' : 'border-slate-200 bg-slate-50'
+                            }`}
                         />
                       </td>
                       <td className="px-2 py-2.5 text-center">
@@ -1026,7 +1235,12 @@ export const ProductionPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={submitting || !selectedTargetItem || computedIssueSummary.validCount === 0}
+                  disabled={
+                    submitting ||
+                    !selectedTargetItem ||
+                    computedIssueSummary.validCount === 0 ||
+                    computedIssueSummary.hasStockWarning
+                  }
                   onClick={() => void submitBatchForm(true)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
                 >
@@ -1035,7 +1249,12 @@ export const ProductionPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !selectedTargetItem || computedIssueSummary.validCount === 0}
+                  disabled={
+                    submitting ||
+                    !selectedTargetItem ||
+                    computedIssueSummary.validCount === 0 ||
+                    computedIssueSummary.hasStockWarning
+                  }
                   className="rounded-xl bg-[#FF5A1F] px-6 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#E54D16] disabled:opacity-50"
                 >
                   {editingBatchId ? 'Update Pending Batch' : 'Save Pending Batch'}
@@ -1074,11 +1293,10 @@ export const ProductionPage: React.FC = () => {
 
       {feedback && (
         <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-bold ${
-            feedback.type === 'error'
-              ? 'border-rose-200 bg-rose-50 text-rose-800'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-          }`}
+          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-bold ${feedback.type === 'error'
+            ? 'border-rose-200 bg-rose-50 text-rose-800'
+            : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            }`}
         >
           <span>{feedback.message}</span>
           <button type="button" onClick={() => setFeedback(null)} className="p-0.5">
@@ -1088,289 +1306,332 @@ export const ProductionPage: React.FC = () => {
       )}
 
       {/* 4-Card KPI Summary */}
-          <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-            <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Pending / In Progress
-              </p>
-              <p className="mt-1 text-2xl font-black text-amber-600 tabular-nums">{kpi.inProgress}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Cooking in kitchen</p>
-            </div>
-            <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Completed
-              </p>
-              <p className="mt-1 text-2xl font-black text-blue-600 tabular-nums">{kpi.completed}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Yield logged, awaiting dispatch</p>
-            </div>
-            <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Dispatched Today
-              </p>
-              <p className="mt-1 text-2xl font-black text-emerald-600 tabular-nums">{kpi.dispatched}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Stocked at counters</p>
-            </div>
-            <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Yield Variance Alerts
-              </p>
-              <p className="mt-1 text-2xl font-black text-rose-600 tabular-nums">{kpi.alerts}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Batches below expected %</p>
-            </div>
-          </div>
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Pending / In Progress
+          </p>
+          <p className="mt-1 text-2xl font-black text-amber-600 tabular-nums">{kpi.inProgress}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Cooking in kitchen</p>
+        </div>
+        <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Completed
+          </p>
+          <p className="mt-1 text-2xl font-black text-blue-600 tabular-nums">{kpi.completed}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Yield logged, awaiting dispatch</p>
+        </div>
+        <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Dispatched Today
+          </p>
+          <p className="mt-1 text-2xl font-black text-emerald-600 tabular-nums">{kpi.dispatched}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Stocked at counters</p>
+        </div>
+        <div className="rounded-none border border-[#E5E7EB] bg-white p-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Yield Variance Alerts
+          </p>
+          <p className="mt-1 text-2xl font-black text-rose-600 tabular-nums">{kpi.alerts}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Batches below expected %</p>
+        </div>
+      </div>
 
-          {/* Actionable Low-Stock Single Prep Suggestions */}
-          {counterLowItems.length > 0 && (
-            <div className="rounded-none border border-amber-200 bg-amber-50/50 px-5 py-3.5">
-              <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-amber-900">
-                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                Suggested Batches (Below Minimum Prep Stock)
+          {/* Ready-Made / Pre-Built Kitchen Prep Suggestions (always visible) */}
+          {targetCandidates.length > 0 && (
+            <div className="rounded-none border border-[#E5E7EB] bg-white px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-800">
+                  <Sparkles className="h-3.5 w-3.5 text-[#FF6B2B]" />
+                  Ready-Made Production Presets (Kitchen Prep)
+                </div>
+                {counterLowItems.length > 0 && (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                    {counterLowItems.length} low-stock item{counterLowItems.length === 1 ? '' : 's'} prioritized
+                  </span>
+                )}
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-2.5">
-                {counterLowItems.map((item) => {
-                  const suggestedQty = Math.max(25, item.reorderLevel * 2);
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex items-center gap-3 rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs shadow-2xs"
-                    >
-                      <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-slate-100">
-                        <DishArtwork
-                          item={item}
-                          className="h-full w-full"
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate font-bold text-slate-900">{item.name}</p>
-                        <p className="text-[11px] font-semibold text-amber-700 tabular-nums">
-                          Outlet: {item.counterStock ?? item.storeStock} / Min{' '}
-                          {item.counterMinThreshold ?? item.reorderLevel} {item.uom.issueUnit}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void openProductionEntry(item.id, suggestedQty)}
-                        className="ml-1 shrink-0 rounded-lg bg-[#111827] px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#FF6B2B]"
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {[...targetCandidates]
+                  .sort((a, b) => {
+                    const aLow = (a.counterStock ?? a.storeStock) <= (a.counterMinThreshold ?? a.reorderLevel);
+                    const bLow = (b.counterStock ?? b.storeStock) <= (b.counterMinThreshold ?? b.reorderLevel);
+                    return Number(bLow) - Number(aLow);
+                  })
+                  .map((item) => {
+                    const outletAvail = item.counterStock ?? item.storeStock;
+                    const minThresh = item.counterMinThreshold ?? item.reorderLevel;
+                    const isLow = outletAvail <= minThresh;
+                    const itemBom = boms.find((b) => b.targetItemId === item.id);
+                    const lastBatch = batches.find(
+                      (b) => b.targetItemId === item.id && b.issuedMaterials.length > 0
+                    );
+                    const defaultBatchQty =
+                      itemBom?.batchYieldQty ??
+                      lastBatch?.plannedQty ??
+                      (item.uom.purchaseToIssueFactor > 0 ? item.uom.purchaseToIssueFactor : 50);
+                    const recipeSource = itemBom
+                      ? `BOM · ${itemBom.ingredients.length} raw items`
+                      : lastBatch
+                        ? `Last batch · ${lastBatch.issuedMaterials.length} intakes`
+                        : `${defaultBatchQty} ${item.uom.issueUnit} batch`;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs ${
+                          isLow
+                            ? 'border-amber-300 bg-amber-50/50'
+                            : 'border-slate-200 bg-slate-50/60'
+                        }`}
                       >
-                        + Produce
-                      </button>
-                    </div>
-                  );
-                })}
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
+                            <DishArtwork item={item} className="h-full w-full" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate font-extrabold text-slate-900">{item.name}</p>
+                            <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                              Outlet: {outletAvail} {item.uom.issueUnit} ·{' '}
+                              <span className={isLow ? 'text-amber-700' : 'text-emerald-700'}>
+                                {recipeSource}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void openProductionEntry(item.id, defaultBatchQty)}
+                          className="shrink-0 rounded-lg bg-[#111827] px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#FF6B2B]"
+                        >
+                          + Produce
+                        </button>
+                      </div>
+                    );
+                  })}
               </div>
             </div>
           )}
 
-          {/* Clean Batches Enterprise Table */}
-          <div className="overflow-hidden rounded-none border border-[#E5E7EB] bg-white">
-            <div className="flex flex-col gap-3 border-b border-[#E5E7EB] px-5 py-3.5 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'ALL', label: `All Batches (${batches.length})` },
-                    { id: 'IN_PROGRESS', label: `Pending (${kpi.inProgress})` },
-                    { id: 'COMPLETED', label: `Completed (${kpi.completed})` },
-                    { id: 'DISPATCHED', label: `Dispatched (${kpi.dispatched})` },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setStatusFilter(tab.id)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                      statusFilter === tab.id
-                        ? 'bg-[#111827] text-white'
-                        : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+      {/* Clean Batches Enterprise Table */}
+      <div className="overflow-hidden rounded-none border border-[#E5E7EB] bg-white">
+        <div className="flex flex-col gap-3 border-b border-[#E5E7EB] px-5 py-3.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'ALL', label: `All Batches (${batches.length})` },
+                { id: 'IN_PROGRESS', label: `Pending (${kpi.inProgress})` },
+                { id: 'COMPLETED', label: `Completed (${kpi.completed})` },
+                { id: 'DISPATCHED', label: `Dispatched (${kpi.dispatched})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === tab.id
+                  ? 'bg-[#111827] text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-              <div className="relative w-full sm:w-72">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search batch code or prepared item..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#FF6B2B] focus:bg-white focus:outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search batch code or prepared item..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#FF6B2B] focus:bg-white focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <th className="px-5 py-3">Batch &amp; Date</th>
-                    <th className="px-4 py-3">Prepared Item</th>
-                    <th className="px-4 py-3 text-right">Planned vs Actual</th>
-                    <th className="px-4 py-3 text-right">Materials Cost</th>
-                    <th className="px-4 py-3">Status &amp; Yield</th>
-                    <th className="px-5 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5E7EB]">
-                  {filteredBatches.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-5 py-10 text-center text-xs text-slate-400">
-                        No production batches found. Click &ldquo;New Production Entry&rdquo; to start one.
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[960px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3">Batch &amp; Date</th>
+                <th className="px-4 py-3">Prepared Item</th>
+                <th className="px-4 py-3 text-right">Planned vs Actual</th>
+                <th className="px-4 py-3 text-right">Materials Cost</th>
+                <th className="px-4 py-3">Status &amp; Yield</th>
+                <th className="px-5 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E5E7EB]">
+              {filteredBatches.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-xs text-slate-400">
+                    No production batches found. Click &ldquo;New Production Entry&rdquo; to start one.
+                  </td>
+                </tr>
+              ) : (
+                filteredBatches.map((batch) => {
+                  const totalCost = Math.round(
+                    batch.issuedMaterials.reduce((s, m) => s + m.cost, 0) * 100
+                  ) / 100;
+                  const isVariance = batch.varianceFlag !== 'OK';
+                  const extraCount = Math.max(0, (batch.outcomes?.length ?? 1) - 1);
+                  return (
+                    <tr key={batch.id} className="transition hover:bg-slate-50/70">
+                      <td className="px-5 py-3.5 align-top">
+                        <p className="font-mono text-xs font-extrabold text-slate-900">
+                          {batch.batchCode}
+                        </p>
+                        {batch.workName && (
+                          <p className="mt-0.5 text-[11px] font-bold text-slate-700">
+                            {batch.workName}
+                          </p>
+                        )}
+                        <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                          <Calendar className="h-3 w-3 text-slate-400" />
+                          {batch.productionDate
+                            ? batch.productionDate.slice(0, 10)
+                            : batch.startedAt}{' '}
+                          · {batch.supervisor}
+                        </p>
                       </td>
-                    </tr>
-                  ) : (
-                    filteredBatches.map((batch) => {
-                      const totalCost = Math.round(
-                        batch.issuedMaterials.reduce((s, m) => s + m.cost, 0) * 100
-                      ) / 100;
-                      const isVariance = batch.varianceFlag !== 'OK';
-                      const extraCount = Math.max(0, (batch.outcomes?.length ?? 1) - 1);
-                      return (
-                        <tr key={batch.id} className="transition hover:bg-slate-50/70">
-                          <td className="px-5 py-3.5 align-top">
-                            <p className="font-mono text-xs font-extrabold text-slate-900">
-                              {batch.batchCode}
-                            </p>
-                            {batch.workName && (
-                              <p className="mt-0.5 text-[11px] font-bold text-slate-700">
-                                {batch.workName}
-                              </p>
-                            )}
-                            <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500">
-                              <Calendar className="h-3 w-3 text-slate-400" />
-                              {batch.productionDate
-                                ? batch.productionDate.slice(0, 10)
-                                : batch.startedAt}{' '}
-                              · {batch.supervisor}
-                            </p>
-                          </td>
-                          <td className="px-4 py-3.5 align-top">
-                            <p className="font-bold text-slate-900">
-                              {batch.targetItemName}
-                              {extraCount > 0 && (
-                                <span className="ml-1.5 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-[#FF6B2B]">
-                                  +{extraCount} more
-                                </span>
-                              )}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">
-                              Target: {batch.counterName ?? 'Outlet'}
-                              {batch.dispatchedAt ? ` · Sent ${batch.dispatchedAt}` : ''}
-                            </p>
-                          </td>
-                          <td className="px-4 py-3.5 text-right align-top">
-                            <p className="font-extrabold text-slate-900 tabular-nums">
-                              {batch.actualOutputQty > 0 ? batch.actualOutputQty : '—'} / {batch.plannedQty}{' '}
-                              {batch.unit}
-                            </p>
-                            {batch.actualYieldPct > 0 && (
-                              <p className="mt-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
-                                {batch.actualYieldPct}% yield
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 text-right align-top">
-                            <p className="font-bold text-slate-900 tabular-nums">
-                              ₹{totalCost.toLocaleString('en-IN')}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">
-                              {batch.issuedMaterials.length} intakes
-                            </p>
-                          </td>
-                          <td className="px-4 py-3.5 align-top">
-                            <div className="flex flex-col items-start gap-1">
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                                  batch.status === 'DISPATCHED'
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : batch.status === 'COMPLETED'
-                                      ? 'bg-blue-50 text-blue-700'
-                                      : 'bg-amber-50 text-amber-800'
-                                }`}
-                              >
-                                {batch.status === 'IN_PROGRESS' ? 'PENDING' : batch.status}
-                              </span>
-                              {isVariance && (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                                  <AlertTriangle className="h-3 w-3" />
-                                  {batch.varianceQty} {batch.unit} variance
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-5 py-3.5 text-right align-top">
-                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <td className="px-4 py-3.5 align-top">
+                        <p className="font-bold text-slate-900">
+                          {batch.targetItemName}
+                          {extraCount > 0 && (
+                            <span className="ml-1.5 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-[#FF6B2B]">
+                              +{extraCount} more
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          Target: {batch.counterName ?? 'Outlet'}
+                          {batch.dispatchedAt ? ` · Sent ${batch.dispatchedAt}` : ''}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-right align-top">
+                        <p className="font-extrabold text-slate-900 tabular-nums">
+                          {batch.actualOutputQty > 0 ? batch.actualOutputQty : '—'} / {batch.plannedQty}{' '}
+                          {batch.unit}
+                        </p>
+                        {batch.actualYieldPct > 0 && (
+                          <p className="mt-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
+                            {batch.actualYieldPct}% yield
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-right align-top">
+                        <p className="font-bold text-slate-900 tabular-nums">
+                          ₹{totalCost.toLocaleString('en-IN')}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          {batch.issuedMaterials.length} intakes
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 align-top">
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${batch.status === 'DISPATCHED'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : batch.status === 'COMPLETED'
+                                ? 'bg-blue-50 text-blue-700'
+                                : 'bg-amber-50 text-amber-800'
+                              }`}
+                          >
+                            {batch.status === 'IN_PROGRESS' ? 'PENDING' : batch.status}
+                          </span>
+                          {isVariance && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                              <AlertTriangle className="h-3 w-3" />
+                              {batch.varianceQty} {batch.unit} variance
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5 text-right align-top">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setViewMaterialsBatch(batch)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                            title="View materials & outcome logs"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-slate-500" />
+                            Details
+                          </button>
+
+                          {batch.status === 'IN_PROGRESS' && (
+                            <>
                               <button
                                 type="button"
-                                onClick={() => setViewMaterialsBatch(batch)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                                title="View materials & outcome logs"
+                                onClick={() => handleOpenOutcomeUpdate(batch)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#FF6B2B]/40 bg-orange-50 px-2.5 py-1.5 text-[11px] font-bold text-[#FF6B2B] hover:bg-orange-100"
                               >
-                                <Eye className="h-3.5 w-3.5 text-slate-500" />
-                                Details
+                                <Plus className="h-3.5 w-3.5" />
+                                Update
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCompleteModalBatch(batch);
+                                  setActualOutput(batch.plannedQty);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#111827] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-slate-800"
+                              >
+                                <Scale className="h-3.5 w-3.5" />
+                                Finish
+                              </button>
+                            </>
+                          )}
 
-                              {batch.status === 'IN_PROGRESS' && (
+                          {batch.status !== 'DISPATCHED' && (
+                            <button
+                              type="button"
+                              onClick={() => openEditBatch(batch)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                              title="Edit Batch"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+
+                          {batch.status === 'COMPLETED' && (
+                            <button
+                              type="button"
+                              onClick={() => dispatchBatchToCounter(batch.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              Dispatch
+                            </button>
+                          )}
+
+                              {batch.status === 'DISPATCHED' && (
                                 <>
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenOutcomeUpdate(batch)}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-[#FF6B2B]/40 bg-orange-50 px-2.5 py-1.5 text-[11px] font-bold text-[#FF6B2B] hover:bg-orange-100"
+                                    onClick={() => handleRepeatBatch(batch)}
+                                    title="Repeat this batch with pre-filled raw materials"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-[#FF6B2B] hover:text-[#FF6B2B]"
                                   >
-                                    <Plus className="h-3.5 w-3.5" />
-                                    Update
+                                    <History className="h-3.5 w-3.5" />
+                                    Repeat
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCompleteModalBatch(batch);
-                                      setActualOutput(batch.plannedQty);
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-[#111827] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-slate-800"
-                                  >
-                                    <Scale className="h-3.5 w-3.5" />
-                                    Finish
-                                  </button>
+                                  <span className="inline-flex items-center gap-1 px-1.5 text-[11px] font-bold text-emerald-700">
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    Sent
+                                  </span>
                                 </>
-                              )}
-
-                              {batch.status !== 'DISPATCHED' && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditBatch(batch)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
-                                  title="Edit Batch"
-                                >
-                                  <Edit2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-
-                              {batch.status === 'COMPLETED' && (
-                                <button
-                                  type="button"
-                                  onClick={() => dispatchBatchToCounter(batch.id)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
-                                >
-                                  <Send className="h-3.5 w-3.5" />
-                                  Dispatch
-                                </button>
-                              )}
-
-                              {batch.status === 'DISPATCHED' && (
-                                <span className="inline-flex items-center gap-1 px-1.5 text-[11px] font-bold text-emerald-700">
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Sent
-                                </span>
                               )}
 
                               <button

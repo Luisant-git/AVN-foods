@@ -1,6 +1,7 @@
-import { VarianceFlag } from '@prisma/client';
+import { Prisma, VarianceFlag } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
+import { propagateIngredientCost } from '../lib/bomCostSync.js';
 import { mapProductionBatch } from '../lib/mappers.js';
 import { prisma } from '../lib/prisma.js';
 import { syncStockActiveFlags } from '../lib/stockAvailability.js';
@@ -12,6 +13,38 @@ const BATCH_INCLUDE = {
   outcomes: true,
   outcomeLogs: { orderBy: { createdAt: 'asc' as const } },
 };
+
+/**
+ * Updates each Kitchen Prep item's unitCost from real issued material cost / actual output qty,
+ * and propagates the real cost to linked FINISHED_MENU RecipeBoms and Menu Making Cost.
+ */
+async function syncRealCostsFromBatch(
+  tx: Prisma.TransactionClient,
+  batch: {
+    targetItemId: string;
+    actualOutputQty: number;
+    issuedMaterials: { cost: number }[];
+    outcomes: { itemId: string; actualOutputQty: number }[];
+  }
+) {
+  const totalIssuedCost = batch.issuedMaterials.reduce((s, m) => s + (m.cost || 0), 0);
+  const outcomeRows =
+    batch.outcomes.length > 0
+      ? batch.outcomes
+      : [{ itemId: batch.targetItemId, actualOutputQty: batch.actualOutputQty }];
+  const totalActual = outcomeRows.reduce((s, o) => s + (o.actualOutputQty || 0), 0);
+  if (totalIssuedCost <= 0 || totalActual <= 0) return;
+
+  const realUnitCost = Math.round((totalIssuedCost / totalActual) * 100) / 100;
+  for (const out of outcomeRows) {
+    if (!out.itemId) continue;
+    await tx.masterItem.update({
+      where: { id: out.itemId },
+      data: { unitCost: realUnitCost },
+    });
+    await propagateIngredientCost(tx, out.itemId, realUnitCost);
+  }
+}
 
 const intakeItemSchema = z.object({
   itemId: z.string().min(1),
@@ -166,6 +199,22 @@ productionRouter.post('/batches', async (req, res) => {
       include: BATCH_INCLUDE,
     });
 
+    // Validate Store Stock sufficiency before deducting
+    const requestedByItem = new Map<string, number>();
+    for (const mat of data.issuedMaterials) {
+      requestedByItem.set(mat.itemId, (requestedByItem.get(mat.itemId) || 0) + mat.grossWeight);
+    }
+    for (const [itemId, reqQty] of requestedByItem.entries()) {
+      const item = await tx.masterItem.findUnique({ where: { id: itemId } });
+      if (!item) continue;
+      if (reqQty > item.storeStock) {
+        return {
+          error: 'InsufficientStock' as const,
+          message: `Insufficient Store Stock for ${item.name}: available ${item.storeStock} ${item.issueUnit}, requested ${reqQty} ${item.issueUnit}.`,
+        };
+      }
+    }
+
     for (const mat of data.issuedMaterials) {
       const item = await tx.masterItem.findUnique({ where: { id: mat.itemId } });
       if (!item) continue;
@@ -189,10 +238,19 @@ productionRouter.post('/batches', async (req, res) => {
       }
     }
 
-    return created;
+    if (isFinished && created.actualOutputQty > 0) {
+      await syncRealCostsFromBatch(tx, created);
+    }
+
+    return { batch: created };
   });
 
-  res.status(201).json(mapProductionBatch(batch));
+  if ('error' in batch) {
+    res.status(400).json({ error: batch.message });
+    return;
+  }
+
+  res.status(201).json(mapProductionBatch(batch.batch));
 });
 
 /** Updates an in-progress batch with stock delta recalculation (Pos-Suite360 pattern) */
@@ -233,6 +291,13 @@ productionRouter.patch('/batches/:id', async (req, res) => {
       if (delta === 0) continue;
       const master = await tx.masterItem.findUnique({ where: { id: itemId } });
       if (!master) continue;
+      if (delta > master.storeStock) {
+        const maxAvailable = Math.round((master.storeStock + (oldMap.get(itemId) || 0)) * 100) / 100;
+        return {
+          error: 'InsufficientStock' as const,
+          message: `Insufficient Store Stock for ${master.name}: available ${maxAvailable} ${master.issueUnit}, requested ${newMap.get(itemId) || 0} ${master.issueUnit}.`,
+        };
+      }
       const nextStock = Math.max(0, Math.round((master.storeStock - delta) * 100) / 100);
       await tx.masterItem.update({
         where: { id: master.id },
@@ -306,12 +371,20 @@ productionRouter.patch('/batches/:id', async (req, res) => {
       include: BATCH_INCLUDE,
     });
 
+    if (shouldFinish && updated.actualOutputQty > 0) {
+      await syncRealCostsFromBatch(tx, updated);
+    }
+
     return { batch: updated };
   });
 
   if ('error' in result) {
     if (result.error === 'NotFound') {
       res.status(404).json({ error: 'Production batch not found' });
+      return;
+    }
+    if (result.error === 'InsufficientStock') {
+      res.status(400).json({ error: result.message });
       return;
     }
     res.status(400).json({ error: 'Dispatched batch cannot be edited' });
@@ -401,6 +474,10 @@ productionRouter.post('/batches/:id/outcome-update', async (req, res) => {
       include: BATCH_INCLUDE,
     });
 
+    if (allFinished && updated.actualOutputQty > 0) {
+      await syncRealCostsFromBatch(tx, updated);
+    }
+
     return { batch: updated };
   });
 
@@ -455,7 +532,7 @@ productionRouter.post('/batches/:id/complete', async (req, res) => {
       });
     }
 
-    return tx.productionBatch.update({
+    const completed = await tx.productionBatch.update({
       where: { id },
       data: {
         actualOutputQty: actualOutput,
@@ -466,6 +543,9 @@ productionRouter.post('/batches/:id/complete', async (req, res) => {
       },
       include: BATCH_INCLUDE,
     });
+
+    await syncRealCostsFromBatch(tx, completed);
+    return completed;
   });
 
   res.json(mapProductionBatch(updated));
@@ -525,6 +605,8 @@ productionRouter.post('/batches/:id/dispatch', async (req, res) => {
         },
       });
     }
+
+    await syncRealCostsFromBatch(tx, updated);
 
     if (reactivateIds.length > 0) {
       await syncStockActiveFlags(tx, {
