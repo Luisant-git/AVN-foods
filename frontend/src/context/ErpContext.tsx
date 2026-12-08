@@ -761,8 +761,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, ...patch } : i)));
     try {
       const saved = await updateMasterItemApi(itemId, patch);
-      if (patch.isActive === undefined && (patch.counterStock !== undefined || patch.storeStock !== undefined)) {
+      if (
+        patch.unitCost !== undefined ||
+        (patch.isActive === undefined && (patch.counterStock !== undefined || patch.storeStock !== undefined))
+      ) {
         void fetchItemsApi().then(setItems).catch(() => {});
+        if (patch.unitCost !== undefined) {
+          void fetchBomsApi().then(setBoms).catch(() => {});
+        }
       } else {
         setItems((prev) => prev.map((i) => (i.id === itemId ? saved : i)));
       }
@@ -867,6 +873,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setApiStatus('online');
       setApiError(null);
       void fetchItemsApi().then(setItems).catch(() => {});
+      void fetchBomsApi().then(setBoms).catch(() => {});
       void refreshStockTransactions();
       return { ok: true };
     } catch (err) {
@@ -888,6 +895,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setApiStatus('online');
       setApiError(null);
       void fetchItemsApi().then(setItems).catch(() => {});
+      void fetchBomsApi().then(setBoms).catch(() => {});
       void refreshStockTransactions();
       return { ok: true };
     } catch (err) {
@@ -907,6 +915,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setApiStatus('online');
       setApiError(null);
       void fetchItemsApi().then(setItems).catch(() => {});
+      void fetchBomsApi().then(setBoms).catch(() => {});
       void refreshStockTransactions();
       return { ok: true };
     } catch (err) {
@@ -955,6 +964,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setApiStatus('online');
       setApiError(null);
       void fetchItemsApi().then(setItems).catch(() => {});
+      void fetchBomsApi().then(setBoms).catch(() => {});
       void refreshStockTransactions();
       return { ok: true };
     } catch (err) {
@@ -976,6 +986,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setApiStatus('online');
       setApiError(null);
       void fetchItemsApi().then(setItems).catch(() => {});
+      void fetchBomsApi().then(setBoms).catch(() => {});
       void refreshStockTransactions();
       return { ok: true };
     } catch (err) {
@@ -995,6 +1006,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setBatches((prev) => prev.map((b) => (b.id === batchId ? saved : b)));
       setApiStatus('online');
       setApiError(null);
+      void fetchItemsApi().then(setItems).catch(() => {});
+      void fetchBomsApi().then(setBoms).catch(() => {});
       return { ok: true };
     } catch (err) {
       if (isNetworkFailure(err)) setApiStatus('offline');
@@ -1013,6 +1026,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setApiStatus('online');
       setApiError(null);
       void fetchItemsApi().then(setItems).catch(() => {});
+      void fetchBomsApi().then(setBoms).catch(() => {});
       void refreshStockTransactions();
       return { ok: true };
     } catch (err) {
@@ -1047,6 +1061,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBatches((prev) => prev.map((b) => (b.id === batchId ? saved : b)));
         setApiStatus('online');
         setApiError(null);
+        void fetchItemsApi().then(setItems).catch(() => {});
+        void fetchBomsApi().then(setBoms).catch(() => {});
       })
       .catch((err) => {
         if (isNetworkFailure(err)) {
@@ -1085,6 +1101,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setApiStatus('online');
         setApiError(null);
         void fetchItemsApi().then(setItems).catch(() => {});
+        void fetchBomsApi().then(setBoms).catch(() => {});
       })
       .catch((err) => {
         if (isNetworkFailure(err)) {
@@ -1423,21 +1440,21 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const financialSummary = useMemo(() => {
     const validOrders = orders.filter((o) => o.status !== 'VOIDED');
-    // Combine live orders with baseline day shift revenue for realistic daily P&L view
-    const liveSales = validOrders.reduce((s, o) => s + o.subtotal, 0);
-    const baselineShiftRevenue = 46850;
-    const posRevenue = Math.round(baselineShiftRevenue + liveSales);
+    const posRevenue = Math.round(
+      validOrders.reduce((s, o) => s + Math.max(0, o.subtotal - (o.discount ?? 0)), 0)
+    );
 
-    const liveCogs = validOrders.reduce((sum, ord) => {
-      return (
-        sum +
-        ord.items.reduce((itemSum, line) => {
-          const item = items.find((i) => i.id === line.itemId);
-          return itemSum + (item ? item.unitCost * line.qty : 0);
-        }, 0)
-      );
-    }, 0);
-    const rawMaterialCost = Math.round(15420 + liveCogs);
+    const rawMaterialCost = Math.round(
+      validOrders.reduce((sum, ord) => {
+        return (
+          sum +
+          ord.items.reduce((itemSum, line) => {
+            const item = items.find((i) => i.id === line.itemId);
+            return itemSum + (item ? item.unitCost * line.qty : 0);
+          }, 0)
+        );
+      }, 0)
+    );
 
     const wastageCost = Math.round(
       batches.reduce(
@@ -1448,15 +1465,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return ms + m.trimWastage * unitCost;
           }, 0),
         0
-      ) + 1140
+      )
     );
 
-    const operationalExpenses = expenses
-      .filter((e) => e.date === '2026-11-27')
-      .reduce((s, e) => s + e.amount, 0);
+    const operationalExpenses = Math.round(
+      expenses.reduce((s, e) => s + e.amount, 0)
+    );
 
     const netProfit = posRevenue - (rawMaterialCost + wastageCost + operationalExpenses);
-    const foodCostPct = posRevenue > 0 ? Math.round(((rawMaterialCost + wastageCost) / posRevenue) * 1000) / 10 : 0;
+    const foodCostPct =
+      posRevenue > 0
+        ? Math.round(((rawMaterialCost + wastageCost) / posRevenue) * 1000) / 10
+        : 0;
 
     return {
       posRevenue,
@@ -1465,7 +1485,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       operationalExpenses,
       netProfit,
       foodCostPct,
-      ordersCount: 284 + validOrders.length,
+      ordersCount: validOrders.length,
     };
   }, [orders, items, batches, expenses]);
 

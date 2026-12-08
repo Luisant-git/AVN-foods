@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   ChefHat,
   Clock,
-  Fingerprint,
   IndianRupee,
   Package,
   TrendingUp,
@@ -12,6 +11,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
+import { getAvailableMenuStock } from '../lib/inventory';
 import { DishArtwork } from './DishArtwork';
 import { getOrderTypeStyle } from './OrderChannelBadge';
 
@@ -21,25 +21,30 @@ export const OverviewPage: React.FC = () => {
     setActiveSection,
     financialSummary,
     items,
+    boms,
     batches,
     orders,
-    employees,
     expenses,
   } = useErp();
+
+  const currentHour = new Date().getHours();
+  const greeting =
+    currentHour < 12 ? 'Good morning' : currentHour < 17 ? 'Good afternoon' : 'Good evening';
 
   const lowRawMaterials = items.filter(
     (i) => i.type === 'RAW_MATERIAL' && i.storeStock <= i.reorderLevel
   );
-  const lowCounterItems = items.filter(
-    (i) =>
-      i.type === 'FINISHED_MENU' &&
-      i.counterMinThreshold !== undefined &&
-      (i.counterStock ?? 0) <= i.counterMinThreshold
+  const lowCounterItems = items.filter((i) => {
+    if (i.type !== 'FINISHED_MENU') return false;
+    const min = i.counterMinThreshold ?? i.reorderLevel ?? 10;
+    return getAvailableMenuStock(i, items, boms) <= min;
+  });
+  const kitchenPrepItems = items.filter((i) => i.type === 'SEMI_FINISHED' && i.isActive !== false);
+  const lowKitchenItems = kitchenPrepItems.filter(
+    (i) => (i.counterStock ?? i.storeStock) <= (i.counterMinThreshold ?? i.reorderLevel ?? 15)
   );
+  const pendingExpenseCount = expenses.filter((e) => e.approvalStatus === 'PENDING').length;
   const varianceBatches = batches.filter((b) => b.varianceFlag !== 'OK');
-  const presentCount = employees.filter(
-    (e) => e.todayStatus === 'PRESENT' || e.todayStatus === 'LATE'
-  ).length;
   const activeTokens = orders.filter((o) => o.status === 'PREPARING' || o.status === 'READY');
 
   return (
@@ -56,7 +61,7 @@ export const OverviewPage: React.FC = () => {
             <span className="text-xs font-medium text-slate-400">Live Shift Operations</span>
           </div>
           <h2 className="mt-2 text-xl font-extrabold tracking-tight text-slate-900">
-            Good afternoon, {roleDef.personName}
+            {greeting}, {roleDef.personName}
           </h2>
           <p className="mt-0.5 text-sm text-slate-500">{roleDef.description}</p>
         </div>
@@ -96,7 +101,7 @@ export const OverviewPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-none border border-[#E5E7EB] bg-white p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Today&apos;s POS Revenue</span>
+            <span className="text-xs font-semibold text-slate-500">POS Sales Revenue</span>
             <span className="flex h-8 w-8 items-center justify-center bg-orange-50 text-[#FF6B2B]">
               <IndianRupee className="h-4 w-4" />
             </span>
@@ -106,19 +111,25 @@ export const OverviewPage: React.FC = () => {
           </p>
           <p className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-emerald-600">
             <ArrowUpRight className="h-3.5 w-3.5" />
-            {financialSummary.ordersCount} tokens billed today
+            {financialSummary.ordersCount} billed {financialSummary.ordersCount === 1 ? 'order' : 'orders'}
           </p>
         </div>
 
         <div className="rounded-none border border-[#E5E7EB] bg-white p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">True Net Profit (Est.)</span>
+            <span className="text-xs font-semibold text-slate-500">True Net Profit</span>
             <span className="flex h-8 w-8 items-center justify-center bg-emerald-50 text-emerald-600">
               <TrendingUp className="h-4 w-4" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-            ₹{financialSummary.netProfit.toLocaleString('en-IN')}
+          <p
+            className={`mt-3 text-2xl font-extrabold tracking-tight tabular-nums ${
+              financialSummary.netProfit >= 0 ? 'text-slate-900' : 'text-rose-600'
+            }`}
+          >
+            {financialSummary.netProfit < 0
+              ? `-₹${Math.abs(financialSummary.netProfit).toLocaleString('en-IN')}`
+              : `₹${financialSummary.netProfit.toLocaleString('en-IN')}`}
           </p>
           <p className="mt-1.5 text-xs font-medium text-slate-500">
             Food cost: <span className="font-bold text-slate-700">{financialSummary.foodCostPct}%</span> · Overheads deducted
@@ -142,16 +153,16 @@ export const OverviewPage: React.FC = () => {
 
         <div className="rounded-none border border-[#E5E7EB] bg-white p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Biometric Attendance</span>
+            <span className="text-xs font-semibold text-slate-500">Kitchen Prep &amp; Vouchers</span>
             <span className="flex h-8 w-8 items-center justify-center bg-blue-50 text-blue-600">
-              <Fingerprint className="h-4 w-4" />
+              <ChefHat className="h-4 w-4" />
             </span>
           </div>
           <p className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-            {presentCount} / {employees.length} On Shift
+            {kitchenPrepItems.length - lowKitchenItems.length} / {kitchenPrepItems.length} Healthy
           </p>
           <p className="mt-1.5 text-xs font-medium text-slate-500">
-            3 biometric terminals synced · {expenses.filter((e) => e.approvalStatus === 'PENDING').length} pending vouchers
+            {batches.length} {batches.length === 1 ? 'batch' : 'batches'} logged · {pendingExpenseCount} pending {pendingExpenseCount === 1 ? 'voucher' : 'vouchers'}
           </p>
         </div>
       </div>
@@ -185,10 +196,11 @@ export const OverviewPage: React.FC = () => {
               .filter((i) => i.type === 'FINISHED_MENU')
               .slice(0, 6)
               .map((item) => {
-                const stock = item.counterStock ?? 0;
-                const min = item.counterMinThreshold ?? 20;
-                const ratio = Math.min(100, Math.round((stock / (min * 2)) * 100));
-                const isLow = stock <= min;
+                const stock = getAvailableMenuStock(item, items, boms);
+                const min = item.counterMinThreshold ?? item.reorderLevel ?? 10;
+                const ratio = Math.min(100, Math.round((stock / (Math.max(1, min) * 2)) * 100));
+                const isOut = stock <= 0;
+                const isLow = stock > 0 && stock <= min;
 
                 return (
                   <div
@@ -202,7 +214,7 @@ export const OverviewPage: React.FC = () => {
                       <div>
                         <p className="text-xs font-bold text-slate-800">{item.name}</p>
                         <p className="text-[11px] text-slate-500">
-                          {item.counterStall ?? item.category} · Min: {min} {item.uom.sellUnit}
+                          {item.counterStall ?? item.category} · Min: {min} {item.uom.sellUnit ?? item.uom.issueUnit}
                         </p>
                       </div>
                     </div>
@@ -212,18 +224,18 @@ export const OverviewPage: React.FC = () => {
                         <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
                           <div
                             className={`h-full rounded-full ${
-                              isLow ? 'bg-amber-500' : 'bg-emerald-500'
+                              isOut ? 'bg-rose-500' : isLow ? 'bg-amber-500' : 'bg-emerald-500'
                             }`}
                             style={{ width: `${ratio}%` }}
                           />
                         </div>
                       </div>
                       <span
-                        className={`w-20 text-right text-xs font-bold tabular-nums ${
-                          isLow ? 'text-amber-700' : 'text-slate-700'
+                        className={`w-24 text-right text-xs font-bold tabular-nums ${
+                          isOut ? 'text-rose-700' : isLow ? 'text-amber-700' : 'text-slate-700'
                         }`}
                       >
-                        {stock} {item.uom.sellUnit}
+                        {isOut ? 'Out of Stock' : `${stock} ${item.uom.sellUnit ?? item.uom.issueUnit}`}
                       </span>
                     </div>
                   </div>
@@ -308,23 +320,66 @@ export const OverviewPage: React.FC = () => {
                   </p>
                 </div>
               ))}
+              {lowCounterItems.map((m) => {
+                const liveAvail = getAvailableMenuStock(m, items, boms);
+                const isOut = liveAvail <= 0;
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex items-center justify-between rounded-none border p-3 ${
+                      isOut ? 'border-rose-200 bg-rose-50/60' : 'border-amber-200 bg-amber-50/60'
+                    }`}
+                  >
+                    <div>
+                      <p className={`text-xs font-bold ${isOut ? 'text-rose-900' : 'text-amber-900'}`}>
+                        {m.name}
+                      </p>
+                      <p className={`text-[11px] ${isOut ? 'text-rose-700' : 'text-amber-700'}`}>
+                        Counter Min: {m.counterMinThreshold ?? m.reorderLevel} {m.uom.sellUnit ?? m.uom.issueUnit}
+                      </p>
+                    </div>
+                    <span
+                      className={`text-xs font-extrabold tabular-nums ${
+                        isOut ? 'text-rose-700' : 'text-amber-800'
+                      }`}
+                    >
+                      {isOut ? 'Out of Stock' : `${liveAvail} ${m.uom.sellUnit ?? m.uom.issueUnit}`}
+                    </span>
+                  </div>
+                );
+              })}
               {lowRawMaterials.map((rm) => (
                 <div
                   key={rm.id}
-                  className="flex items-center justify-between rounded-none border border-amber-200 bg-amber-50/60 p-3"
+                  className={`flex items-center justify-between rounded-none border p-3 ${
+                    rm.storeStock <= 0
+                      ? 'border-rose-200 bg-rose-50/60'
+                      : 'border-amber-200 bg-amber-50/60'
+                  }`}
                 >
                   <div>
-                    <p className="text-xs font-bold text-amber-900">{rm.name}</p>
-                    <p className="text-[11px] text-amber-700">
+                    <p className={`text-xs font-bold ${rm.storeStock <= 0 ? 'text-rose-900' : 'text-amber-900'}`}>
+                      {rm.name}
+                    </p>
+                    <p className={`text-[11px] ${rm.storeStock <= 0 ? 'text-rose-700' : 'text-amber-700'}`}>
                       Reorder level: {rm.reorderLevel} {rm.uom.issueUnit}
                     </p>
                   </div>
-                  <span className="flex items-center gap-1 text-xs font-extrabold text-amber-800 tabular-nums">
+                  <span
+                    className={`flex items-center gap-1 text-xs font-extrabold tabular-nums ${
+                      rm.storeStock <= 0 ? 'text-rose-700' : 'text-amber-800'
+                    }`}
+                  >
                     <Clock className="h-3.5 w-3.5" />
-                    {rm.storeStock} {rm.uom.issueUnit}
+                    {rm.storeStock <= 0 ? 'Out of Stock' : `${rm.storeStock} ${rm.uom.issueUnit}`}
                   </span>
                 </div>
               ))}
+              {varianceBatches.length === 0 && lowCounterItems.length === 0 && lowRawMaterials.length === 0 && (
+                <p className="py-4 text-center text-xs font-semibold text-emerald-700">
+                  All batches, counter stock, and store levels are healthy.
+                </p>
+              )}
             </div>
           </div>
         </div>
