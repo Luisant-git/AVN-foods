@@ -38,12 +38,17 @@ const SKU_IMAGE_MAP: Record<string, string> = {
   'SEMI-PANR-07': '/dishes/paneer.jpg',
   'SEMI-COFF-08': '/dishes/coffee.jpg',
   'SEMI-LIME-09': '/dishes/cooler.jpg',
+  'SEMI-CHAP-10': '/dishes/chappathi.jpg',
+  'FIN-CHAP-01': '/dishes/chappathi.jpg',
 };
 
 /** Returns the matching local dish/ingredient image URL for a food title, or null if none matches. */
 export function findTitleMatchedArtworkSrc(title: string): string | null {
   const label = title.trim().toLowerCase();
   if (!label) return null;
+  if (label.includes('chap') || label.includes('roti') || label.includes('phulka')) {
+    return '/dishes/chappathi.jpg';
+  }
   if (label.includes('decoction') || label.includes('coffee') || label.includes('tea') || label.includes('chai')) {
     return '/dishes/coffee.jpg';
   }

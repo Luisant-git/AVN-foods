@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { propagateIngredientCost } from '../lib/bomCostSync.js';
 import { mapMasterItem, mapRecipeBom } from '../lib/mappers.js';
 import { prisma } from '../lib/prisma.js';
 import { syncStockActiveFlags } from '../lib/stockAvailability.js';
@@ -276,6 +277,10 @@ menuRouter.patch('/items/:id', async (req, res) => {
           reference: 'Manual Stock Adjustment',
         },
       });
+    }
+
+    if (body.unitCost !== undefined && body.unitCost !== existing.unitCost) {
+      await propagateIngredientCost(tx, saved.id, body.unitCost);
     }
 
     if (

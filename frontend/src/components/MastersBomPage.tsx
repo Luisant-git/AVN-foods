@@ -19,6 +19,7 @@ import {
 import { useErp } from '../context/ErpContext';
 import { isPackagingConsumable } from '../data/mockData';
 import { fetchNextItemCodeApi, uploadImageApi } from '../lib/api';
+import { getAvailableMenuStock } from '../lib/inventory';
 import { BomIngredient, ItemType, MasterItem, RecipeBom } from '../types/erp';
 import {
   DishArtwork,
@@ -1235,13 +1236,17 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     </div>
                     <button
                       type="button"
+                      disabled={storeRawOptions.length === 0}
                       onClick={() =>
-                        updateKitchenBomRows((prev) => [
-                          ...prev,
-                          { itemId: '', qty: 0, trimLossPct: 0 },
-                        ])
+                        updateKitchenBomRows((prev) => {
+                          const nextMat =
+                            storeRawOptions.find((m) => !prev.some((r) => r.itemId === m.id)) ??
+                            storeRawOptions[0];
+                          if (!nextMat) return prev;
+                          return [...prev, { itemId: nextMat.id, qty: 1, trimLossPct: 0 }];
+                        })
                       }
-                      className="inline-flex items-center gap-1 rounded-xl border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-800 hover:border-[#FF5A1F] hover:text-[#FF5A1F]"
+                      className="inline-flex items-center gap-1 rounded-xl border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-800 hover:border-[#FF5A1F] hover:text-[#FF5A1F] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Add Raw Ingredient
@@ -1255,6 +1260,13 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                       </p>
                     ) : (
                       <div className="space-y-2.5">
+                        <div className="grid grid-cols-12 items-center gap-2 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          <span className="col-span-6">Raw Material (Store)</span>
+                          <span className="col-span-4 text-right">
+                            Qty per {factor || 1} {issueUnit || 'Unit'} Batch
+                          </span>
+                          <span className="col-span-2 text-right">Est. Cost</span>
+                        </div>
                         {kitchenBomRows.map((row, idx) => {
                           const mat = storeRawOptions.find((m) => m.id === row.itemId);
                           return (
@@ -1303,6 +1315,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                                 </span>
                                 <button
                                   type="button"
+                                  title="Remove ingredient"
                                   onClick={() =>
                                     updateKitchenBomRows((prev) => prev.filter((_, i) => i !== idx))
                                   }
@@ -1334,12 +1347,12 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                   {mode === 'MENU'
                     ? '3. Pricing, GST & Outlet Stock'
                     : mode === 'KITCHEN'
-                      ? '4. Kitchen Cost, Price, GST & Stock'
+                      ? '4. Kitchen Cost, GST & Stock'
                       : '4. Cost, GST & Opening Store Stock'}
                 </h3>
               </div>
               <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-3">
-                {(type === 'FINISHED_MENU' || type === 'SEMI_FINISHED') && (
+                {type === 'FINISHED_MENU' && (
                   <div>
                     <label className="block font-bold text-[#FF6B2B]">Selling Price (₹)</label>
                     <input
@@ -1359,7 +1372,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     {mode === 'MENU'
                       ? `Dish Making Cost (${issueUnit || 'Unit'}) (₹)`
                       : mode === 'KITCHEN'
-                        ? `Prep Cost / Rate (${issueUnit || 'Unit'}) (₹)`
+                        ? `Unit Cost / Prep Rate (${issueUnit || 'Unit'}) (₹)`
                         : `Pur Rate / Cost (${issueUnit || 'Unit'}) (₹)`}
                   </label>
                   {(mode === 'MENU' && menuCompRows.some((r) => r.itemId && r.qty > 0)) ||
@@ -1380,6 +1393,11 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                       onChange={(e) => setUnitCost(Math.max(0, Number(e.target.value) || 0))}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-900 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                     />
+                  )}
+                  {mode === 'KITCHEN' && !kitchenBomRows.some((r) => r.itemId && r.qty > 0) && (
+                    <p className="mt-1 text-[10px] font-medium text-slate-400">
+                      Optional — auto-updates from real material cost ÷ yield when Production batch completes.
+                    </p>
                   )}
                 </div>
 
@@ -1427,24 +1445,56 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                   </div>
                 )}
 
-                {type === 'FINISHED_MENU' && (
-                  <div>
-                    <label className="block font-bold text-slate-700">
-                      Opening / Counter Stock ({issueUnit || 'Unit'})
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      placeholder="0"
-                      value={counterStock === 0 ? '' : counterStock}
-                      onChange={(e) => setCounterStock(Math.max(0, Number(e.target.value) || 0))}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-900 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
-                    />
-                    <p className="mt-1 text-[10px] font-medium text-slate-400">
-                      POS stock caps automatically to linked Kitchen Prep stock.
-                    </p>
-                  </div>
-                )}
+                {type === 'FINISHED_MENU' && (() => {
+                  const linkedPrepRows = menuCompRows.filter((r) => {
+                    if (!r.itemId || r.qty <= 0) return false;
+                    return kitchenPrepCandidates.some((k) => k.id === r.itemId);
+                  });
+                  const livePrepServings =
+                    linkedPrepRows.length > 0
+                      ? linkedPrepRows.reduce((minCap, r) => {
+                          const prep = kitchenPrepCandidates.find((k) => k.id === r.itemId);
+                          if (!prep) return minCap;
+                          const avail = prep.counterStock ?? prep.storeStock;
+                          return Math.min(minCap, Math.max(0, Math.floor(avail / r.qty)));
+                        }, Number.POSITIVE_INFINITY)
+                      : null;
+
+                  return (
+                    <div>
+                      <label className="block font-bold text-slate-700">
+                        {livePrepServings !== null
+                          ? `Counter Stock (${issueUnit || 'Unit'})`
+                          : `Opening / Counter Stock (${issueUnit || 'Unit'})`}
+                      </label>
+                      {livePrepServings !== null ? (
+                        <div className="mt-1 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 font-extrabold text-emerald-800 tabular-nums">
+                          <span>
+                            {Number.isFinite(livePrepServings) ? livePrepServings : 0}{' '}
+                            {issueUnit || 'Portions'}
+                          </span>
+                          <span className="text-[10px] font-bold uppercase text-emerald-700">
+                            From Kitchen Stock
+                          </span>
+                        </div>
+                      ) : (
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="0"
+                          value={counterStock === 0 ? '' : counterStock}
+                          onChange={(e) => setCounterStock(Math.max(0, Number(e.target.value) || 0))}
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-900 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                        />
+                      )}
+                      <p className="mt-1 text-[10px] font-medium text-slate-400">
+                        {livePrepServings !== null
+                          ? 'Automatically driven by linked Outlet Received Stock on each order.'
+                          : 'POS stock tracks directly from this count unless Kitchen Prep items are linked above.'}
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 <div>
                   <label className="block font-bold text-slate-700">
@@ -2091,7 +2141,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     </td>
                     <td className="py-3 text-right font-extrabold text-slate-800 tabular-nums">
                       {mode === 'MENU'
-                        ? `${item.counterStock ?? item.storeStock} ${item.uom.sellUnit ?? item.uom.issueUnit}`
+                        ? `${getAvailableMenuStock(item, items, boms)} ${item.uom.sellUnit ?? item.uom.issueUnit}`
                         : mode === 'KITCHEN'
                           ? `${item.counterStock ?? item.storeStock} ${item.uom.issueUnit}`
                           : `${item.storeStock} ${item.uom.issueUnit}`}
@@ -2169,7 +2219,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                             setEditCost(item.unitCost);
                             setEditPrice(item.sellingPrice ?? 0);
                             setEditStoreStock(item.storeStock);
-                            setEditCounterStock(item.counterStock ?? 0);
+                            setEditCounterStock(item.counterStock ?? item.storeStock);
                             setEditReorderLevel(item.reorderLevel);
                             setEditHsnCode(item.hsnCode ?? '');
                             setEditGstPct(item.gstPct);
@@ -2532,80 +2582,114 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 </div>
 
                 <div className="space-y-2">
-                  {bomRows.map((row, idx) => (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-12 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2"
-                    >
-                      <select
-                        value={row.itemId}
-                        onChange={(e) =>
-                          setBomRows((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, itemId: e.target.value } : r))
-                          )
-                        }
-                        className={`rounded-lg border-2 border-slate-300 bg-white px-2.5 py-2 text-xs font-extrabold text-slate-950 focus:border-[#FF5A1F] focus:outline-none ${
-                          isMenuTarget ? 'col-span-8' : 'col-span-6'
-                        }`}
+                  <div className="grid grid-cols-12 items-center gap-2 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <span className={isMenuTarget ? 'col-span-8' : 'col-span-6'}>
+                      {isMenuTarget ? 'Kitchen Base / Packaging' : 'Raw Ingredient'}
+                    </span>
+                    <span className="col-span-3 text-right">
+                      {isMenuTarget ? 'Qty / Serving' : 'Batch Qty'}
+                    </span>
+                    {!isMenuTarget && <span className="col-span-2 text-right">Loss %</span>}
+                    <span className="col-span-1" />
+                  </div>
+                  {bomRows.map((row, idx) => {
+                    const selectedIng = eligibleIngredients.find((ing) => ing.id === row.itemId);
+                    const ingUnit = selectedIng?.uom.issueUnit ?? '';
+                    return (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-12 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2"
                       >
-                        {eligibleIngredients.map((ing) => (
-                          <option key={ing.id} value={ing.id}>
-                            {ing.name} (₹{ing.unitCost}/{ing.uom.issueUnit})
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        step="0.05"
-                        min={0.01}
-                        placeholder="0"
-                        value={row.grossQty === 0 ? '' : row.grossQty}
-                        onChange={(e) =>
-                          setBomRows((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, grossQty: Math.max(0, Number(e.target.value) || 0) } : r
-                            )
-                          )
-                        }
-                        title={isMenuTarget ? 'Qty used per serving' : 'Gross Qty'}
-                        className="col-span-3 rounded-lg border border-slate-200 bg-white px-2 py-2 text-right font-bold text-slate-900 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:outline-none"
-                      />
-                      {!isMenuTarget && (
-                        <input
-                          type="number"
-                          step="0.5"
-                          min={0}
-                          max={80}
-                          placeholder="0"
-                          value={row.trimLossPct === 0 ? '' : row.trimLossPct}
+                        <select
+                          value={row.itemId}
                           onChange={(e) =>
                             setBomRows((prev) =>
-                              prev.map((r, i) =>
-                                i === idx ? { ...r, trimLossPct: Math.max(0, Number(e.target.value) || 0) } : r
-                              )
+                              prev.map((r, i) => (i === idx ? { ...r, itemId: e.target.value } : r))
                             )
                           }
-                          title="Trim Loss %"
-                          className="col-span-2 rounded-lg border border-slate-200 bg-white px-2 py-2 text-right font-bold text-slate-900 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:outline-none"
-                        />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setBomRows((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))
-                        }
-                        className="col-span-1 flex justify-center text-slate-400 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                          className={`rounded-lg border-2 border-slate-300 bg-white px-2.5 py-2 text-xs font-extrabold text-slate-950 focus:border-[#FF5A1F] focus:outline-none ${
+                            isMenuTarget ? 'col-span-8' : 'col-span-6'
+                          }`}
+                        >
+                          {eligibleIngredients.map((ing) => (
+                            <option key={ing.id} value={ing.id}>
+                              {ing.name} (₹{ing.unitCost}/{ing.uom.issueUnit})
+                            </option>
+                          ))}
+                        </select>
+                        <div className="col-span-3 flex items-center overflow-hidden rounded-lg border border-slate-200 bg-white focus-within:border-[#FF5A1F]">
+                          <input
+                            type="number"
+                            step="0.05"
+                            min={0.01}
+                            placeholder="0"
+                            value={row.grossQty === 0 ? '' : row.grossQty}
+                            onChange={(e) =>
+                              setBomRows((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, grossQty: Math.max(0, Number(e.target.value) || 0) } : r
+                                )
+                              )
+                            }
+                            title={isMenuTarget ? 'Qty used per serving' : 'Batch Qty'}
+                            className="w-full px-2 py-2 text-right font-bold text-slate-900 placeholder:text-slate-400 tabular-nums focus:outline-none"
+                          />
+                          {ingUnit && (
+                            <span className="border-l border-slate-100 bg-slate-50 px-1.5 py-2 text-[10px] font-bold text-slate-500">
+                              {ingUnit}
+                            </span>
+                          )}
+                        </div>
+                        {!isMenuTarget && (
+                          <div className="col-span-2 flex items-center overflow-hidden rounded-lg border border-slate-200 bg-white focus-within:border-[#FF5A1F]">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0}
+                              max={80}
+                              placeholder="0"
+                              value={row.trimLossPct === 0 ? '' : row.trimLossPct}
+                              onChange={(e) =>
+                                setBomRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, trimLossPct: Math.max(0, Number(e.target.value) || 0) } : r
+                                  )
+                                )
+                              }
+                              title="Trim / Peeling Loss %"
+                              className="w-full px-1.5 py-2 text-right font-bold text-slate-900 placeholder:text-slate-400 tabular-nums focus:outline-none"
+                            />
+                            <span className="border-l border-slate-100 bg-slate-50 px-1.5 py-2 text-[10px] font-bold text-slate-500">
+                              %
+                            </span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBomRows((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))
+                          }
+                          className="col-span-1 flex justify-center text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
               {modalTotalCost > 0 && (
                 <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs font-extrabold text-emerald-950">
-                  <span>Cost per 1 {selectedTarget?.uom.issueUnit ?? 'Unit'}</span>
+                  <span>
+                    Cost per 1 {selectedTarget?.uom.issueUnit ?? 'Unit'}
+                    {!isMenuTarget && bomYieldQty > 0 && (
+                      <span className="ml-1.5 font-semibold text-emerald-700">
+                        (₹{modalTotalCost.toFixed(0)} batch ÷ {bomYieldQty}{' '}
+                        {selectedTarget?.uom.issueUnit ?? 'Unit'})
+                      </span>
+                    )}
+                  </span>
                   <span className="tabular-nums">₹{modalUnitCost.toFixed(2)}</span>
                 </div>
               )}
@@ -2800,13 +2884,14 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 reorderLevel: editReorderLevel,
                 category: editCategory,
                 isActive: editIsActive,
-                ...(editingItem.type === 'FINISHED_MENU' || editingItem.type === 'SEMI_FINISHED'
+                ...(editingItem.type === 'FINISHED_MENU'
                   ? { sellingPrice: editPrice, imageUrl: editImageUrl }
                   : {}),
-                ...(editingItem.type === 'FINISHED_MENU'
+                ...(editingItem.type === 'FINISHED_MENU' || editingItem.type === 'SEMI_FINISHED'
                   ? { counterStock: editCounterStock }
                   : {}),
-                storeStock: editingItem.type === 'FINISHED_MENU' ? editCounterStock : editStoreStock,
+                storeStock:
+                  editingItem.type === 'RAW_MATERIAL' ? editStoreStock : editCounterStock,
               });
               setEditingItem(null);
             }}
@@ -2910,12 +2995,14 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className={editingItem.type === 'FINISHED_MENU' ? 'grid grid-cols-2 gap-3' : ''}>
                 <div>
                   <label className="font-bold text-slate-700">
                     {editingItem.type === 'FINISHED_MENU'
                       ? `Making Cost (${editingItem.uom.issueUnit}) (₹)`
-                      : 'Pur Rate / Cost (₹)'}
+                      : editingItem.type === 'SEMI_FINISHED'
+                        ? `Unit Cost / Prep Rate (${editingItem.uom.issueUnit}) (₹)`
+                        : 'Pur Rate / Cost (₹)'}
                   </label>
                   <input
                     type="number"
@@ -2925,7 +3012,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
                   />
                 </div>
-                {(editingItem.type === 'FINISHED_MENU' || editingItem.type === 'SEMI_FINISHED') && (
+                {editingItem.type === 'FINISHED_MENU' && (
                   <div>
                     <label className="font-bold text-[#FF6B2B]">Selling Price (₹)</label>
                     <input
@@ -2940,14 +3027,48 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                {editingItem.type === 'FINISHED_MENU' ? (
+                {editingItem.type === 'FINISHED_MENU' ? (() => {
+                  const itemBom = boms.find((b) => b.targetItemId === editingItem.id);
+                  const usesKitchenBase = Boolean(
+                    itemBom?.ingredients.some(
+                      (ing) => items.find((i) => i.id === ing.itemId)?.type === 'SEMI_FINISHED'
+                    )
+                  );
+                  const liveServings = getAvailableMenuStock(editingItem, items, boms);
+                  return usesKitchenBase ? (
+                    <div>
+                      <label className="font-bold text-slate-700">
+                        Counter Stock ({editingItem.uom.sellUnit ?? editingItem.uom.issueUnit})
+                      </label>
+                      <div className="mt-1 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 font-extrabold text-emerald-800 tabular-nums">
+                        <span>{liveServings}</span>
+                        <span className="text-[10px] font-bold uppercase text-emerald-700">
+                          From Kitchen Stock
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="font-bold text-slate-700">
+                        Counter Stock ({editingItem.uom.sellUnit ?? editingItem.uom.issueUnit})
+                      </label>
+                      <input
+                        type="number"
+                        step="1"
+                        value={editCounterStock}
+                        onChange={(e) => setEditCounterStock(Number(e.target.value))}
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                      />
+                    </div>
+                  );
+                })() : editingItem.type === 'SEMI_FINISHED' ? (
                   <div>
                     <label className="font-bold text-slate-700">
-                      Counter Stock ({editingItem.uom.sellUnit ?? editingItem.uom.issueUnit})
+                      In Kitchen Stock ({editingItem.uom.issueUnit})
                     </label>
                     <input
                       type="number"
-                      step="1"
+                      step="0.01"
                       value={editCounterStock}
                       onChange={(e) => setEditCounterStock(Number(e.target.value))}
                       className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
@@ -2977,7 +3098,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 </div>
               </div>
 
-              {(editingItem.type === 'FINISHED_MENU' || editingItem.type === 'SEMI_FINISHED') && (
+              {editingItem.type === 'FINISHED_MENU' && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -3035,9 +3156,19 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
 
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
                 <div>
-                  <p className="font-bold text-slate-800">Active on Customer Tablets &amp; POS</p>
+                  <p className="font-bold text-slate-800">
+                    {editingItem.type === 'FINISHED_MENU'
+                      ? 'Active on Customer Tablets & POS'
+                      : editingItem.type === 'SEMI_FINISHED'
+                        ? 'Active in Central Kitchen & Outlet'
+                        : 'Active in Store & Purchasing'}
+                  </p>
                   <p className="text-[11px] text-slate-500">
-                    Turn off to temporarily hide from ordering screens
+                    {editingItem.type === 'FINISHED_MENU'
+                      ? 'Turn off to temporarily hide from ordering screens'
+                      : editingItem.type === 'SEMI_FINISHED'
+                        ? 'Turn off to pause this prepared item from production & dispatch'
+                        : 'Turn off to hide from new POs & GRN invoices'}
                   </p>
                 </div>
                 <input
