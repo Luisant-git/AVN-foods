@@ -212,6 +212,10 @@ export function fetchNextItemCodeApi(type: MasterItem['type']) {
   return request<{ code: string }>(`/items/next-code?type=${encodeURIComponent(type)}`);
 }
 
+export function fetchNextItemBatchCodeApi(type: MasterItem['type'] = 'SEMI_FINISHED') {
+  return request<{ batchCode: string }>(`/items/next-batch-code?type=${encodeURIComponent(type)}`);
+}
+
 export function fetchStockTransactionsApi(itemId?: string) {
   const qs = itemId ? `?itemId=${encodeURIComponent(itemId)}` : '';
   return request<StockTransaction[]>(`/stock-transactions${qs}`);

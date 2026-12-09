@@ -761,16 +761,17 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, ...patch } : i)));
     try {
       const saved = await updateMasterItemApi(itemId, patch);
+      setItems((prev) => prev.map((i) => (i.id === itemId ? saved : i)));
       if (
         patch.unitCost !== undefined ||
+        patch.name !== undefined ||
+        patch.uom !== undefined ||
         (patch.isActive === undefined && (patch.counterStock !== undefined || patch.storeStock !== undefined))
       ) {
         void fetchItemsApi().then(setItems).catch(() => {});
-        if (patch.unitCost !== undefined) {
+        if (patch.unitCost !== undefined || patch.name !== undefined || patch.uom !== undefined) {
           void fetchBomsApi().then(setBoms).catch(() => {});
         }
-      } else {
-        setItems((prev) => prev.map((i) => (i.id === itemId ? saved : i)));
       }
       setApiStatus('online');
       setApiError(null);
