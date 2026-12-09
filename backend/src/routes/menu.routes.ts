@@ -110,6 +110,24 @@ menuRouter.get('/items/next-code', async (req, res) => {
   res.json({ code: `${prefix}${String(maxNum + 1).padStart(3, '0')}` });
 });
 
+/** Generates next auto default Batch Number for Kitchen Prep Master (e.g. BATCH-KP-001) */
+menuRouter.get('/items/next-batch-code', async (req, res) => {
+  const type = typeof req.query.type === 'string' ? req.query.type : 'SEMI_FINISHED';
+  const prefix = type === 'RAW_MATERIAL' ? 'BATCH-RM-' : type === 'FINISHED_MENU' ? 'BATCH-MN-' : 'BATCH-KP-';
+  const rows = await prisma.masterItem.findMany({
+    where: { batchCode: { startsWith: prefix } },
+    select: { batchCode: true },
+  });
+  let maxNum = 0;
+  for (const r of rows) {
+    const m = r.batchCode?.match(new RegExp(`^${prefix}(\\d+)$`, 'i'));
+    if (m) {
+      maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    }
+  }
+  res.json({ batchCode: `${prefix}${String(maxNum + 1).padStart(3, '0')}` });
+});
+
 /** Lists Stock Ledger Transactions */
 menuRouter.get('/stock-transactions', async (req, res) => {
   const itemId = typeof req.query.itemId === 'string' ? req.query.itemId : undefined;
@@ -227,18 +245,44 @@ menuRouter.patch('/items/:id', async (req, res) => {
   }
 
   const body = req.body as Partial<z.infer<typeof createItemSchema>>;
+  const trimmedSku = body.sku !== undefined ? body.sku.trim() : undefined;
+  if (trimmedSku !== undefined) {
+    if (!trimmedSku) {
+      res.status(400).json({ error: 'SKU / Item Code cannot be empty' });
+      return;
+    }
+    const duplicate = await prisma.masterItem.findFirst({
+      where: { sku: trimmedSku, id: { not: id } },
+      select: { id: true, name: true },
+    });
+    if (duplicate) {
+      res.status(400).json({ error: `Code "${trimmedSku}" is already assigned to ${duplicate.name}.` });
+      return;
+    }
+  }
+
+  const trimmedName = body.name !== undefined ? body.name.trim() : undefined;
+  if (trimmedName !== undefined && !trimmedName) {
+    res.status(400).json({ error: 'Item name cannot be empty' });
+    return;
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
     const saved = await tx.masterItem.update({
       where: { id },
       data: {
-        ...(body.sku !== undefined ? { sku: body.sku } : {}),
-        ...(body.name !== undefined ? { name: body.name } : {}),
-        ...(body.description !== undefined ? { description: body.description } : {}),
-        ...(body.portionSummary !== undefined ? { portionSummary: body.portionSummary } : {}),
+        ...(trimmedSku !== undefined ? { sku: trimmedSku } : {}),
+        ...(trimmedName !== undefined ? { name: trimmedName } : {}),
+        ...(body.description !== undefined ? { description: body.description.trim() || null } : {}),
+        ...(body.portionSummary !== undefined
+          ? { portionSummary: body.portionSummary.trim() || null }
+          : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
-        ...(body.batchCode !== undefined ? { batchCode: body.batchCode || null } : {}),
-        ...(body.hsnCode !== undefined ? { hsnCode: body.hsnCode || null } : {}),
-        ...(body.defaultSupplierId !== undefined ? { defaultSupplierId: body.defaultSupplierId || null } : {}),
+        ...(body.batchCode !== undefined ? { batchCode: body.batchCode.trim() || null } : {}),
+        ...(body.hsnCode !== undefined ? { hsnCode: body.hsnCode.trim() || null } : {}),
+        ...(body.defaultSupplierId !== undefined
+          ? { defaultSupplierId: body.defaultSupplierId.trim() || null }
+          : {}),
         ...(body.prepMode !== undefined ? { prepMode: body.prepMode } : {}),
         ...(body.uom !== undefined
           ? {
@@ -263,6 +307,38 @@ menuRouter.patch('/items/:id', async (req, res) => {
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
       },
     });
+
+    // Keep linked RecipeBom and BomIngredient labels/units synced when item name or unit changes
+    if (trimmedName !== undefined || body.uom !== undefined) {
+      const targetBom = await tx.recipeBom.findUnique({ where: { targetItemId: id } });
+      if (targetBom) {
+        const shouldSyncBatchYieldQty =
+          saved.type === 'SEMI_FINISHED' &&
+          body.uom?.purchaseToIssueFactor !== undefined &&
+          body.uom.purchaseToIssueFactor > 0 &&
+          targetBom.batchYieldQty === existing.purchaseToIssueFactor;
+        await tx.recipeBom.update({
+          where: { id: targetBom.id },
+          data: {
+            ...(trimmedName !== undefined ? { targetItemName: saved.name } : {}),
+            ...(body.uom !== undefined ? { batchYieldUnit: saved.issueUnit } : {}),
+            ...(shouldSyncBatchYieldQty
+              ? { batchYieldQty: saved.purchaseToIssueFactor }
+              : {}),
+          },
+        });
+      }
+
+      if (trimmedName !== undefined || body.uom !== undefined) {
+        await tx.bomIngredient.updateMany({
+          where: { itemId: id },
+          data: {
+            ...(trimmedName !== undefined ? { itemName: saved.name } : {}),
+            ...(body.uom !== undefined ? { unit: saved.issueUnit } : {}),
+          },
+        });
+      }
+    }
 
     if (body.storeStock !== undefined && body.storeStock !== existing.storeStock) {
       const diff = Math.round((body.storeStock - existing.storeStock) * 100) / 100;
