@@ -920,7 +920,7 @@ export const PosPage: React.FC = () => {
                           <input
                             type="number"
                             min={0}
-                            step="0.5"
+                            step="any"
                             value={line.price}
                             onChange={(e) =>
                               updateCartLineField(idx, { price: Math.max(0, Number(e.target.value) || 0) })
@@ -935,7 +935,7 @@ export const PosPage: React.FC = () => {
                             type="number"
                             min={0}
                             max={100}
-                            step="0.5"
+                            step="any"
                             value={line.discPct ?? 0}
                             onChange={(e) =>
                               updateCartLineField(idx, {
@@ -950,7 +950,7 @@ export const PosPage: React.FC = () => {
                           <input
                             type="number"
                             min={0}
-                            step="0.5"
+                            step="any"
                             value={line.discAmt ?? 0}
                             onChange={(e) =>
                               updateCartLineField(idx, {
@@ -996,7 +996,7 @@ export const PosPage: React.FC = () => {
                   type="number"
                   min={0}
                   max={100}
-                  step="0.5"
+                  step="any"
                   value={billDiscountPct}
                   onChange={(e) => {
                     setBillDiscountPct(Math.max(0, Number(e.target.value) || 0));
@@ -1010,7 +1010,7 @@ export const PosPage: React.FC = () => {
                 <input
                   type="number"
                   min={0}
-                  step="1"
+                  step="any"
                   value={billDiscountAmt}
                   onChange={(e) => {
                     setBillDiscountAmt(Math.max(0, Number(e.target.value) || 0));
@@ -1023,7 +1023,7 @@ export const PosPage: React.FC = () => {
                 <label className="block text-[10px] font-bold uppercase text-slate-500">Round Off (₹)</label>
                 <input
                   type="number"
-                  step="0.01"
+                  step="any"
                   value={roundOff}
                   onChange={(e) => setRoundOff(Number(e.target.value) || 0)}
                   className="mt-0.5 w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-bold tabular-nums"
