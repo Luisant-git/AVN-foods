@@ -24,7 +24,7 @@ import {
 import { useErp } from '../context/ErpContext';
 import { isPackagingConsumable } from '../data/mockData';
 import { fetchNextBatchCodeApi } from '../lib/api';
-import { ProductionBatch, ProductionBatchOutcome } from '../types/erp';
+import { MasterItem, ProductionBatch, ProductionBatchOutcome } from '../types/erp';
 import { DishArtwork } from './DishArtwork';
 
 type BatchStatus = ProductionBatch['status'];
@@ -405,6 +405,9 @@ export const ProductionPage: React.FC = () => {
   }, [batches, statusFilter, searchQuery]);
 
   const buildMaterialsFromBom = (targetId: string, qty: number): DraftIssueLine[] => {
+    if (!targetId) {
+      return [{ itemId: '', grossWeight: 0, trimWastage: 0 }];
+    }
     const bom = boms.find((b) => b.targetItemId === targetId);
     if (bom && bom.ingredients.length > 0) {
       const scale = bom.batchYieldQty > 0 ? qty / bom.batchYieldQty : 1;
@@ -452,6 +455,34 @@ export const ProductionPage: React.FC = () => {
     return [{ itemId: '', grossWeight: 0, trimWastage: 0 }];
   };
 
+  const resolveNextBatchCodeForItem = (item?: MasterItem) => {
+    const usedCodes = new Set(batches.map((b) => b.batchCode.toUpperCase()));
+    const seedCode = item?.batchCode?.trim().toUpperCase();
+    if (seedCode) {
+      if (!usedCodes.has(seedCode)) {
+        return seedCode;
+      }
+      const match = seedCode.match(/^(.*?)(\d+)$/);
+      const prefix = match ? match[1] : `${seedCode}-`;
+      const padLen = match ? match[2].length : 3;
+      let maxNum = match ? parseInt(match[2], 10) : 0;
+      for (const code of usedCodes) {
+        if (!code.startsWith(prefix)) continue;
+        const suffix = code.slice(prefix.length);
+        if (/^\d+$/.test(suffix)) {
+          maxNum = Math.max(maxNum, parseInt(suffix, 10));
+        }
+      }
+      let candidate = `${prefix}${String(maxNum + 1).padStart(padLen, '0')}`;
+      while (usedCodes.has(candidate)) {
+        maxNum += 1;
+        candidate = `${prefix}${String(maxNum + 1).padStart(padLen, '0')}`;
+      }
+      return candidate;
+    }
+    return `BATCH-CK-${batches.length + 2701}`;
+  };
+
   const openProductionEntry = async (
     presetTargetId?: string,
     presetQty?: number,
@@ -459,24 +490,20 @@ export const ProductionPage: React.FC = () => {
   ) => {
     setFeedback(null);
     setEditingBatchId(null);
-    const firstNonComboBomTarget = boms.find((b) =>
-      targetCandidates.some((c) => c.id === b.targetItemId)
-    )?.targetItemId;
-    const chosenId =
-      presetTargetId ||
-      firstNonComboBomTarget ||
-      targetCandidates[0]?.id ||
-      '';
-    const matchingBom = boms.find((b) => b.targetItemId === chosenId);
-    const lastMatchingBatch = batches.find((b) => b.targetItemId === chosenId);
-    const chosenItem = targetCandidates.find((c) => c.id === chosenId);
+    const chosenId = presetTargetId || '';
+    const matchingBom = chosenId ? boms.find((b) => b.targetItemId === chosenId) : undefined;
+    const lastMatchingBatch = chosenId ? batches.find((b) => b.targetItemId === chosenId) : undefined;
+    const chosenItem = chosenId ? targetCandidates.find((c) => c.id === chosenId) : undefined;
     const chosenQty =
       presetQty ??
-      matchingBom?.batchYieldQty ??
-      lastMatchingBatch?.plannedQty ??
-      (chosenItem && chosenItem.uom.purchaseToIssueFactor > 0
-        ? chosenItem.uom.purchaseToIssueFactor
-        : 50);
+      (chosenId
+        ? matchingBom?.batchYieldQty ??
+          (chosenItem && chosenItem.uom.purchaseToIssueFactor > 0
+            ? chosenItem.uom.purchaseToIssueFactor
+            : undefined) ??
+          lastMatchingBatch?.plannedQty ??
+          50
+        : 0);
 
     setTargetItemId(chosenId);
     setPlannedQty(chosenQty);
@@ -486,14 +513,17 @@ export const ProductionPage: React.FC = () => {
       prev === 'Customer' || prev === 'Outlet' ? prev : 'Outlet'
     );
     setDraftMaterials(presetMaterials ?? buildMaterialsFromBom(chosenId, chosenQty));
-    setBatchCodeInput(`BATCH-${String(batches.length + 1).padStart(3, '0')}`);
+    const itemDrivenBatchCode = resolveNextBatchCodeForItem(chosenItem);
+    setBatchCodeInput(itemDrivenBatchCode);
     setShowEntryPage(true);
 
-    try {
-      const next = await fetchNextBatchCodeApi();
-      if (next?.batchCode) setBatchCodeInput(next.batchCode);
-    } catch {
-      // keep fallback sequential code
+    if (!chosenItem?.batchCode?.trim()) {
+      try {
+        const next = await fetchNextBatchCodeApi();
+        if (next?.batchCode) setBatchCodeInput(next.batchCode);
+      } catch {
+        // keep fallback sequential code
+      }
     }
   };
 
@@ -554,12 +584,25 @@ export const ProductionPage: React.FC = () => {
     setTargetItemId(nextTargetId);
     setPlannedQty(nextQty);
     setDraftMaterials(buildMaterialsFromBom(nextTargetId, nextQty));
+    if (!editingBatchId) {
+      if (nextItem?.batchCode?.trim()) {
+        setBatchCodeInput(resolveNextBatchCodeForItem(nextItem));
+      } else {
+        void fetchNextBatchCodeApi()
+          .then((next) => {
+            if (next?.batchCode) setBatchCodeInput(next.batchCode);
+          })
+          .catch(() => {
+            setBatchCodeInput(resolveNextBatchCodeForItem(nextItem));
+          });
+      }
+    }
   };
 
   const handlePlannedQtyChange = (nextQty: number) => {
-    const safeQty = Math.max(1, nextQty);
+    const safeQty = Math.max(0, nextQty);
     setPlannedQty(safeQty);
-    if (!editingBatchId && boms.some((b) => b.targetItemId === targetItemId)) {
+    if (!editingBatchId && safeQty > 0 && boms.some((b) => b.targetItemId === targetItemId)) {
       const bomRows = buildMaterialsFromBom(targetItemId, safeQty);
       const customRows = draftMaterials.filter(
         (r) => !r.itemId || !bomRows.some((b) => b.itemId === r.itemId)
@@ -568,8 +611,9 @@ export const ProductionPage: React.FC = () => {
     }
   };
 
-  const selectedTargetItem =
-    targetCandidates.find((i) => i.id === targetItemId) ?? targetCandidates[0];
+  const selectedTargetItem = targetItemId
+    ? targetCandidates.find((i) => i.id === targetItemId)
+    : undefined;
   const selectedBom = selectedTargetItem
     ? boms.find((b) => b.targetItemId === selectedTargetItem.id)
     : undefined;
@@ -615,7 +659,18 @@ export const ProductionPage: React.FC = () => {
   }, [draftMaterials, storeRawCandidates]);
 
   const submitBatchForm = async (finishImmediately: boolean) => {
-    if (!selectedTargetItem) return;
+    if (!selectedTargetItem) {
+      const msg = 'Please select a Prepared Item first.';
+      setFeedback({ type: 'error', message: msg });
+      showToast(msg, 'error');
+      return;
+    }
+    if (plannedQty <= 0) {
+      const msg = 'Please enter Planned Output Qty greater than 0.';
+      setFeedback({ type: 'error', message: msg });
+      showToast(msg, 'error');
+      return;
+    }
     setFeedback(null);
     const resolvedName = selectedTargetItem.name;
     const resolvedUnit = selectedTargetItem.uom.sellUnit ?? selectedTargetItem.uom.issueUnit ?? 'Units';
@@ -869,6 +924,7 @@ export const ProductionPage: React.FC = () => {
                     <SearchableDropdown
                       value={selectedTargetItem?.id ?? ''}
                       onChange={handleTargetChange}
+                      placeholder="Select Prepared Item from Kitchen Prep Master..."
                       searchPlaceholder="Search Kitchen Prep item or category..."
                       options={targetCandidates.map((item) => ({
                         value: item.id,
@@ -889,11 +945,12 @@ export const ProductionPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
-                  min={1}
-                  step="1"
+                  min={0.01}
+                  step="any"
                   required
-                  value={plannedQty}
-                  onChange={(e) => handlePlannedQtyChange(Number(e.target.value))}
+                  placeholder="0"
+                  value={plannedQty === 0 ? '' : plannedQty}
+                  onChange={(e) => handlePlannedQtyChange(Number(e.target.value) || 0)}
                   className="mt-1 h-11 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 text-sm font-black text-slate-950 tabular-nums focus:border-[#FF5A1F] focus:outline-none"
                 />
               </div>
@@ -1093,8 +1150,8 @@ export const ProductionPage: React.FC = () => {
                       <td className="px-3 py-2.5">
                         <input
                           type="number"
-                          min={0.1}
-                          step="0.1"
+                          min={0.01}
+                          step="any"
                           max={mat ? maxAllowed : undefined}
                           placeholder="0"
                           value={row.grossWeight === 0 ? '' : row.grossWeight}
@@ -1127,7 +1184,7 @@ export const ProductionPage: React.FC = () => {
                         <input
                           type="number"
                           min={0}
-                          step="0.05"
+                          step="any"
                           placeholder="0"
                           value={row.trimWastage === 0 ? '' : row.trimWastage}
                           onChange={(e) =>
@@ -1792,7 +1849,7 @@ export const ProductionPage: React.FC = () => {
                 <input
                   type="number"
                   min={0.01}
-                  step="0.5"
+                  step="any"
                   required
                   value={outcomeAddedQty}
                   onChange={(e) => setOutcomeAddedQty(Number(e.target.value))}
@@ -1854,6 +1911,7 @@ export const ProductionPage: React.FC = () => {
               <input
                 type="number"
                 min={0}
+                step="any"
                 value={actualOutput}
                 onChange={(e) => setActualOutput(Number(e.target.value))}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-extrabold tabular-nums focus:border-[#FF5A1F] focus:outline-none"
