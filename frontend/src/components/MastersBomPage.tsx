@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { isPackagingConsumable } from '../data/mockData';
-import { fetchNextItemCodeApi, uploadImageApi } from '../lib/api';
+import { fetchNextItemBatchCodeApi, fetchNextItemCodeApi, uploadImageApi } from '../lib/api';
 import { getAvailableMenuStock } from '../lib/inventory';
 import { BomIngredient, ItemType, MasterItem, RecipeBom } from '../types/erp';
 import {
@@ -56,6 +56,12 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
   const [editingItem, setEditingItem] = useState<MasterItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MasterItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editSku, setEditSku] = useState('');
+  const [editBatchCode, setEditBatchCode] = useState('');
+  const [editPurchaseUnit, setEditPurchaseUnit] = useState('');
+  const [editIssueUnit, setEditIssueUnit] = useState('');
+  const [editFactor, setEditFactor] = useState(1);
   const [editPrice, setEditPrice] = useState(0);
   const [editCost, setEditCost] = useState(0);
   const [editStoreStock, setEditStoreStock] = useState(0);
@@ -65,11 +71,17 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
   const [editGstPct, setEditGstPct] = useState(0);
   const [editDefaultSupplierId, setEditDefaultSupplierId] = useState('');
   const [editCategory, setEditCategory] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editPortionSummary, setEditPortionSummary] = useState('');
+  const [editIsBestseller, setEditIsBestseller] = useState(false);
   const [editIsActive, setEditIsActive] = useState(true);
   const [editImageUrl, setEditImageUrl] = useState('');
+  const [editError, setEditError] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
 
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
+  const [batchCode, setBatchCode] = useState('');
   const [type, setType] = useState<ItemType>('RAW_MATERIAL');
   const [category, setCategory] = useState('');
   const [hsnCode, setHsnCode] = useState('');
@@ -237,7 +249,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
       validKitchenRaws.length > 0
         ? Math.round(
             (validKitchenRaws.reduce((s, r) => s + r.qty * r.item.unitCost, 0) /
-              Math.max(1, factor)) *
+              (factor > 0 ? factor : 1)) *
               100
           ) / 100
         : unitCost;
@@ -260,6 +272,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
       name: name.trim(),
       type,
       category,
+      batchCode: batchCode.trim() || undefined,
       hsnCode: hsnCode.trim() || undefined,
       defaultSupplierId: defaultSupplierId || undefined,
       prepMode: type === 'FINISHED_MENU' ? prepMode : undefined,
@@ -269,7 +282,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
         purchaseUnit: purchaseUnit || issueUnit,
         issueUnit,
         sellUnit: type === 'FINISHED_MENU' ? issueUnit : undefined,
-        purchaseToIssueFactor: type === 'SEMI_FINISHED' ? Math.max(1, factor) : 1,
+        purchaseToIssueFactor: factor > 0 ? factor : 1,
       },
       storeStock: effectiveMenuStock,
       reorderLevel,
@@ -326,7 +339,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
         targetItemId: newItemId,
         targetItemName: newItem.name,
         targetType: 'SEMI_FINISHED',
-        batchYieldQty: Math.max(1, factor),
+        batchYieldQty: factor > 0 ? factor : 1,
         batchYieldUnit: issueUnit,
         expectedYieldPct: 96,
         ingredients: validKitchenRaws.map((c) => ({
@@ -346,6 +359,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
     setPickerSearch('');
     setName('');
     setSku('');
+    setBatchCode('');
     setHsnCode('');
     setDefaultSupplierId('');
     setDescription('');
@@ -421,6 +435,84 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
     return activeUnits.filter((u) => u.scope === 'STORE' || u.scope === 'ALL');
   };
 
+  /** Builds Unit Master dropdown options for Raw Material / Kitchen Prep items. */
+  const getUnitOptionsForType = (targetType: ItemType) =>
+    getScopedUnits(targetType).map((u) => ({
+      id: u.id,
+      value: u.baseUnit || u.name,
+      name: u.name,
+      factor: u.conversionFactor > 0 ? u.conversionFactor : 1,
+      label: u.shortCode ? `${u.name} (${u.shortCode})` : u.name,
+    }));
+
+  const findMatchingUnitOption = (
+    opts: ReturnType<typeof getUnitOptionsForType>,
+    pUnit: string,
+    iUnit: string
+  ) =>
+    opts.find((o) => o.name === pUnit && o.value === iUnit) ??
+    opts.find((o) => o.name.toLowerCase() === pUnit.toLowerCase()) ??
+    opts.find((o) => o.value.toLowerCase() === iUnit.toLowerCase());
+
+  const getNextFallbackBatchCode = (targetType: ItemType) => {
+    const prefix =
+      targetType === 'RAW_MATERIAL'
+        ? 'BATCH-RM-'
+        : targetType === 'FINISHED_MENU'
+          ? 'BATCH-MN-'
+          : 'BATCH-KP-';
+    let maxNum = 0;
+    for (const it of items) {
+      const m = it.batchCode?.match(new RegExp(`^${prefix}(\\d+)$`, 'i'));
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    }
+    return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
+  };
+
+  const handleAutoBatchCode = async (targetType: ItemType = type, forEdit = false) => {
+    const fallback = getNextFallbackBatchCode(targetType);
+    if (forEdit) {
+      setEditBatchCode(fallback);
+    } else {
+      setBatchCode(fallback);
+    }
+    try {
+      const res = await fetchNextItemBatchCodeApi(targetType);
+      if (res.batchCode) {
+        if (forEdit) setEditBatchCode(res.batchCode);
+        else setBatchCode(res.batchCode);
+      }
+    } catch {
+      // keep local incremented fallback
+    }
+  };
+
+  const openEditModal = (item: MasterItem) => {
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditSku(item.sku);
+    setEditBatchCode(item.batchCode ?? '');
+    setEditPurchaseUnit(item.uom.purchaseUnit || item.uom.issueUnit);
+    setEditIssueUnit(item.uom.issueUnit || item.uom.purchaseUnit);
+    setEditFactor(item.uom.purchaseToIssueFactor > 0 ? item.uom.purchaseToIssueFactor : 1);
+    setEditCost(item.unitCost);
+    setEditPrice(item.sellingPrice ?? 0);
+    setEditStoreStock(item.storeStock);
+    setEditCounterStock(item.counterStock ?? item.storeStock);
+    setEditReorderLevel(item.reorderLevel);
+    setEditHsnCode(item.hsnCode ?? '');
+    setEditGstPct(item.gstPct);
+    setEditDefaultSupplierId(item.defaultSupplierId ?? '');
+    setEditCategory(item.category);
+    setEditDescription(item.description ?? '');
+    setEditPortionSummary(item.portionSummary ?? '');
+    setEditIsBestseller(Boolean(item.isBestseller));
+    setEditIsActive(item.isActive !== false);
+    setEditImageUrl(item.imageUrl ?? '');
+    setEditError('');
+    setEditSaving(false);
+  };
+
   const handleAutoCode = async (targetType: ItemType = type) => {
     try {
       const res = await fetchNextItemCodeApi(targetType);
@@ -439,6 +531,11 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
     setHsnCode('');
     setDefaultSupplierId('');
     void handleAutoCode(nextType);
+    if (nextType === 'SEMI_FINISHED') {
+      void handleAutoBatchCode('SEMI_FINISHED');
+    } else {
+      setBatchCode('');
+    }
     const scopedCats = getScopedCategories(nextType, isPackagingPreset);
     const scopedUnits = getScopedUnits(nextType);
 
@@ -532,14 +629,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
       )
     );
 
-    const scopedPackUnits = getScopedUnits(type);
-    const unitOptions = scopedPackUnits.map((u) => ({
-      id: u.id,
-      value: u.baseUnit || u.name,
-      name: u.name,
-      factor: u.conversionFactor > 0 ? u.conversionFactor : 1,
-      label: u.shortCode ? `${u.name} (${u.shortCode})` : u.name,
-    }));
+    const unitOptions = getUnitOptionsForType(type);
     const kitchenPrepCandidates = ingredientCandidates.filter((i) => i.type === 'SEMI_FINISHED');
     const packagingOnlyCandidates = ingredientCandidates.filter(
       (i) => i.type === 'RAW_MATERIAL' && isPackagingConsumable(i.category)
@@ -629,7 +719,8 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
       ) => Array<{ itemId: string; qty: number; trimLossPct: number }>,
       factorOverride?: number
     ) => {
-      const effectiveFactor = Math.max(1, factorOverride ?? factor);
+      const rawFactor = factorOverride ?? factor;
+      const effectiveFactor = rawFactor > 0 ? rawFactor : 1;
       setKitchenBomRows((prev) => {
         const next = updater(prev);
         const total = next.reduce((sum, r) => {
@@ -856,6 +947,21 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                             </option>
                           ))}
                       </select>
+                    </div>
+                  )}
+
+                  {type === 'SEMI_FINISHED' && (
+                    <div>
+                      <label className="block font-bold text-slate-700">
+                        HSN Code <span className="font-normal text-slate-400">(Optional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={hsnCode}
+                        onChange={(e) => setHsnCode(e.target.value)}
+                        placeholder="e.g. 1006"
+                        className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-xs font-semibold text-slate-800 focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                      />
                     </div>
                   )}
 
@@ -1125,17 +1231,13 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                   </h3>
                 </div>
                 <div className="space-y-3 p-5">
-                  <div className={`grid grid-cols-1 gap-3 ${mode === 'KITCHEN' ? 'sm:grid-cols-2' : ''}`}>
+                  <div className={`grid grid-cols-1 gap-3 ${mode === 'KITCHEN' ? 'sm:grid-cols-3' : ''}`}>
                     <div>
                       <label className="block font-bold text-slate-700">
                         {mode === 'KITCHEN' ? 'Measuring Unit (from Unit Master) *' : 'Unit (from Unit Master) *'}
                       </label>
                       <select
-                        value={
-                          unitOptions.find((o) => o.name === purchaseUnit && o.value === issueUnit)?.id ??
-                          unitOptions.find((o) => o.value === issueUnit)?.id ??
-                          ''
-                        }
+                        value={findMatchingUnitOption(unitOptions, purchaseUnit, issueUnit)?.id ?? ''}
                         onChange={(e) => {
                           const found = unitOptions.find((o) => o.id === e.target.value);
                           const unitVal = found?.value ?? '';
@@ -1172,29 +1274,59 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     </div>
 
                     {mode === 'KITCHEN' && (
-                      <div>
-                        <label className="block font-bold text-slate-700">
-                          Qty in 1 Batch ({issueUnit || 'Unit'})
-                        </label>
-                        <input
-                          type="number"
-                          min={0.01}
-                          step="0.01"
-                          placeholder="1"
-                          value={factor === 0 ? '' : factor}
-                          onChange={(e) => {
-                            const nextFactor = Math.max(0, Number(e.target.value) || 0);
-                            setFactor(nextFactor);
-                            if (nextFactor > 0 && kitchenBomRows.some((r) => r.itemId && r.qty > 0)) {
-                              updateKitchenBomRows((p) => p, nextFactor);
-                            }
-                          }}
-                          disabled={unitOptions.length === 0}
-                          className="mt-1.5 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                        />
-                      </div>
+                      <>
+                        <div>
+                          <label className="block font-bold text-slate-700">
+                            Qty in 1 Batch ({issueUnit || 'Unit'})
+                          </label>
+                          <input
+                            type="number"
+                            min={0.01}
+                            step="any"
+                            placeholder="1"
+                            value={factor === 0 ? '' : factor}
+                            onChange={(e) => {
+                              const nextFactor = Math.max(0, Number(e.target.value) || 0);
+                              setFactor(nextFactor);
+                              if (nextFactor > 0 && kitchenBomRows.some((r) => r.itemId && r.qty > 0)) {
+                                updateKitchenBomRows((p) => p, nextFactor);
+                              }
+                            }}
+                            disabled={unitOptions.length === 0}
+                            className="mt-1.5 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-950 placeholder:text-slate-400 tabular-nums focus:border-[#FF5A1F] focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <label className="block font-bold text-slate-700">
+                              Default Batch No. <span className="font-normal text-slate-400">(Auto)</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => void handleAutoBatchCode('SEMI_FINISHED')}
+                              className="rounded bg-[#111827] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-slate-800"
+                            >
+                              Auto
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={batchCode}
+                            onChange={(e) => setBatchCode(e.target.value.toUpperCase())}
+                            placeholder="BATCH-KP-001"
+                            className="mt-1.5 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-extrabold text-slate-950 focus:border-[#FF5A1F] focus:outline-none"
+                          />
+                        </div>
+                      </>
                     )}
                   </div>
+
+                  {mode === 'KITCHEN' && (
+                    <p className="text-[11px] font-medium text-slate-500">
+                      Production Entry automatically pre-loads <strong>Qty in 1 Batch</strong> and continues sequentially from <strong>Default Batch No.</strong> (e.g. BATCH-KP-001 → BATCH-KP-002).
+                    </p>
+                  )}
 
                   {unitOptions.length === 0 && (
                     <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
@@ -1293,7 +1425,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                                 <input
                                   type="number"
                                   min={0.01}
-                                  step="0.1"
+                                  step="any"
                                   placeholder="0"
                                   value={row.qty === 0 ? '' : row.qty}
                                   onChange={(e) =>
@@ -1358,7 +1490,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     <input
                       type="number"
                       min={0}
-                      step="0.01"
+                      step="any"
                       placeholder="0"
                       value={sellingPrice === 0 ? '' : sellingPrice}
                       onChange={(e) => setSellingPrice(Math.max(0, Number(e.target.value) || 0))}
@@ -1387,7 +1519,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     <input
                       type="number"
                       min={0}
-                      step="0.01"
+                      step="any"
                       placeholder="0"
                       value={unitCost === 0 ? '' : unitCost}
                       onChange={(e) => setUnitCost(Math.max(0, Number(e.target.value) || 0))}
@@ -1432,7 +1564,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     <input
                       type="number"
                       min={0}
-                      step="0.01"
+                      step="any"
                       placeholder="0"
                       value={storeStock === 0 ? '' : storeStock}
                       onChange={(e) => {
@@ -1481,6 +1613,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                         <input
                           type="number"
                           min={0}
+                          step="any"
                           placeholder="0"
                           value={counterStock === 0 ? '' : counterStock}
                           onChange={(e) => setCounterStock(Math.max(0, Number(e.target.value) || 0))}
@@ -1503,7 +1636,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                   <input
                     type="number"
                     min={0}
-                    step="0.01"
+                    step="any"
                     placeholder="0"
                     value={reorderLevel === 0 ? '' : reorderLevel}
                     onChange={(e) => setReorderLevel(Math.max(0, Number(e.target.value) || 0))}
@@ -2069,7 +2202,9 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                         <div>
                           <p className="font-bold text-slate-900">{item.name}</p>
                           <p className="text-[11px] text-slate-400">
-                            {mode === 'KITCHEN' ? item.sku : `${item.sku} · ${item.category}`}
+                            {mode === 'KITCHEN'
+                              ? `${item.sku}${item.batchCode ? ` · ${item.batchCode}` : ''}`
+                              : `${item.sku} · ${item.category}`}
                           </p>
                         </div>
                       </div>
@@ -2214,21 +2349,8 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditingItem(item);
-                            setEditCost(item.unitCost);
-                            setEditPrice(item.sellingPrice ?? 0);
-                            setEditStoreStock(item.storeStock);
-                            setEditCounterStock(item.counterStock ?? item.storeStock);
-                            setEditReorderLevel(item.reorderLevel);
-                            setEditHsnCode(item.hsnCode ?? '');
-                            setEditGstPct(item.gstPct);
-                            setEditDefaultSupplierId(item.defaultSupplierId ?? '');
-                            setEditCategory(item.category);
-                            setEditIsActive(item.isActive !== false);
-                            setEditImageUrl(item.imageUrl ?? '');
-                          }}
-                          title="Edit Price, Stock & Status"
+                          onClick={() => openEditModal(item)}
+                          title="Edit Item Details, Unit, Rates & Stock"
                           className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -2531,8 +2653,8 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     </label>
                     <input
                       type="number"
-                      min={1}
-                      step="0.5"
+                      min={0.01}
+                      step="any"
                       placeholder="0"
                       value={bomYieldQty === 0 ? '' : bomYieldQty}
                       onChange={(e) => setBomYieldQty(Math.max(0, Number(e.target.value) || 0))}
@@ -2545,7 +2667,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                       type="number"
                       min={1}
                       max={100}
-                      step="0.5"
+                      step="any"
                       placeholder="0"
                       value={bomExpectedYieldPct === 0 ? '' : bomExpectedYieldPct}
                       onChange={(e) => setBomExpectedYieldPct(Math.max(0, Number(e.target.value) || 0))}
@@ -2620,7 +2742,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                         <div className="col-span-3 flex items-center overflow-hidden rounded-lg border border-slate-200 bg-white focus-within:border-[#FF5A1F]">
                           <input
                             type="number"
-                            step="0.05"
+                            step="any"
                             min={0.01}
                             placeholder="0"
                             value={row.grossQty === 0 ? '' : row.grossQty}
@@ -2644,7 +2766,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                           <div className="col-span-2 flex items-center overflow-hidden rounded-lg border border-slate-200 bg-white focus-within:border-[#FF5A1F]">
                             <input
                               type="number"
-                              step="0.5"
+                              step="any"
                               min={0}
                               max={80}
                               placeholder="0"
@@ -2740,7 +2862,9 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {viewingItem.sku} · {viewingItem.category} · {viewingItem.type.replace('_', ' ')}
+                    {viewingItem.sku}
+                    {viewingItem.batchCode ? ` · Batch: ${viewingItem.batchCode}` : ''} ·{' '}
+                    {viewingItem.category} · {viewingItem.type.replace('_', ' ')}
                   </p>
                   {viewingItem.portionSummary && (
                     <p className="mt-1 text-[11px] font-medium text-slate-600">
@@ -2840,18 +2964,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 onClick={() => {
                   const target = viewingItem;
                   setViewingItem(null);
-                  setEditingItem(target);
-                  setEditCost(target.unitCost);
-                  setEditPrice(target.sellingPrice ?? 0);
-                  setEditStoreStock(target.storeStock);
-                  setEditCounterStock(target.counterStock ?? 0);
-                  setEditReorderLevel(target.reorderLevel);
-                  setEditHsnCode(target.hsnCode ?? '');
-                  setEditGstPct(target.gstPct);
-                  setEditDefaultSupplierId(target.defaultSupplierId ?? '');
-                  setEditCategory(target.category);
-                  setEditIsActive(target.isActive !== false);
-                  setEditImageUrl(target.imageUrl ?? '');
+                  openEditModal(target);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF5A1F] px-4 py-2 text-xs font-bold text-white hover:bg-[#E54D16]"
               >
@@ -2870,39 +2983,192 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
         </div>
       )}
 
-      {/* Edit Item Price, Rates, HSN, Tax & Stock Modal (Pos-Suite360 Parity) */}
-      {editingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+      {/* Edit Item Full Details, Unit Master, Tax & Stock Modal */}
+      {editingItem && (() => {
+        const editUnitOptions = getUnitOptionsForType(editingItem.type);
+        const matchedEditUnit = findMatchingUnitOption(
+          editUnitOptions,
+          editPurchaseUnit,
+          editIssueUnit
+        );
+        const editServeUnits = Array.from(
+          new Set([
+            editIssueUnit,
+            ...getScopedUnits('FINISHED_MENU')
+              .map((u) => u.baseUnit || u.name)
+              .filter(Boolean),
+          ])
+        ).filter(Boolean);
+        const currentUnitValue = editIssueUnit || editingItem.uom.issueUnit || 'Unit';
+        const fallbackCustomUnitLabel =
+          editPurchaseUnit && editPurchaseUnit !== editIssueUnit
+            ? `${editPurchaseUnit} (${editIssueUnit})`
+            : currentUnitValue;
+        const editItemBom =
+          editingItem.type === 'FINISHED_MENU'
+            ? boms.find((b) => b.targetItemId === editingItem.id)
+            : undefined;
+        const editUsesKitchenBase = Boolean(
+          editItemBom?.ingredients.some(
+            (ing) => items.find((i) => i.id === ing.itemId)?.type === 'SEMI_FINISHED'
+          )
+        );
+        const editLiveMenuServings =
+          editingItem.type === 'FINISHED_MENU'
+            ? getAvailableMenuStock(editingItem, items, boms)
+            : 0;
+
+        return (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await updateMasterItem(editingItem.id, {
-                unitCost: editCost,
-                gstPct: editGstPct,
-                hsnCode: editHsnCode.trim() || undefined,
-                defaultSupplierId: editDefaultSupplierId || undefined,
-                reorderLevel: editReorderLevel,
+              setEditError('');
+              const trimmedName = editName.trim();
+              const trimmedSku = editSku.trim().toUpperCase();
+              if (!trimmedName) {
+                setEditError('Item Name is required.');
+                return;
+              }
+              if (!trimmedSku) {
+                setEditError('SKU / Item Code is required.');
+                return;
+              }
+              if (!currentUnitValue) {
+                setEditError('Please select a Unit from Unit Master.');
+                return;
+              }
+              if (editingItem.type === 'SEMI_FINISHED' && editFactor <= 0) {
+                setEditError('Qty in 1 Batch must be greater than 0.');
+                return;
+              }
+
+              setEditSaving(true);
+              const res = await updateMasterItem(editingItem.id, {
+                name: trimmedName,
+                sku: trimmedSku,
+                batchCode: editBatchCode.trim(),
                 category: editCategory,
+                hsnCode: editHsnCode.trim(),
+                defaultSupplierId: editDefaultSupplierId,
+                gstPct: editGstPct,
+                uom: {
+                  purchaseUnit: editPurchaseUnit || currentUnitValue,
+                  issueUnit: currentUnitValue,
+                  sellUnit:
+                    editingItem.type === 'FINISHED_MENU'
+                      ? currentUnitValue
+                      : editingItem.uom.sellUnit,
+                  purchaseToIssueFactor:
+                    editingItem.type === 'SEMI_FINISHED'
+                      ? editFactor
+                      : editFactor > 0
+                        ? editFactor
+                        : 1,
+                },
+                unitCost: editCost,
+                reorderLevel: editReorderLevel,
                 isActive: editIsActive,
                 ...(editingItem.type === 'FINISHED_MENU'
-                  ? { sellingPrice: editPrice, imageUrl: editImageUrl }
+                  ? {
+                      sellingPrice: editPrice,
+                      description: editDescription.trim(),
+                      portionSummary: editPortionSummary.trim(),
+                      isBestseller: editIsBestseller,
+                      imageUrl: editImageUrl,
+                    }
                   : {}),
-                ...(editingItem.type === 'FINISHED_MENU' || editingItem.type === 'SEMI_FINISHED'
-                  ? { counterStock: editCounterStock }
-                  : {}),
-                storeStock:
-                  editingItem.type === 'RAW_MATERIAL' ? editStoreStock : editCounterStock,
+                ...(editingItem.type === 'SEMI_FINISHED'
+                  ? {
+                      sellingPrice: editPrice > 0 ? editPrice : 0,
+                      counterStock: editCounterStock,
+                      storeStock: editCounterStock,
+                    }
+                  : editingItem.type === 'FINISHED_MENU'
+                    ? editUsesKitchenBase
+                      ? {}
+                      : {
+                          counterStock: editCounterStock,
+                          storeStock: editCounterStock,
+                        }
+                    : {
+                        storeStock: editStoreStock,
+                      }),
               });
+              setEditSaving(false);
+              if (!res.ok) {
+                setEditError(res.error ?? 'Failed to save changes.');
+                return;
+              }
               setEditingItem(null);
             }}
-            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
           >
-            <h3 className="text-base font-extrabold text-slate-900">Edit Item</h3>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {editingItem.name} ({editingItem.sku})
-            </p>
-            <div className="mt-4 space-y-3 text-xs">
-              <div className={editingItem.type === 'RAW_MATERIAL' ? 'grid grid-cols-2 gap-3' : ''}>
+            {/* Pinned Modal Header */}
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-extrabold text-slate-900">Edit Item</h3>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                    {editingItem.type === 'FINISHED_MENU'
+                      ? 'Menu Dish'
+                      : editingItem.type === 'SEMI_FINISHED'
+                        ? 'Kitchen Prep'
+                        : 'Store Item'}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-slate-500">
+                  {editingItem.name} ({editingItem.sku})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Scrollable Responsive Form Body */}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-xs sm:px-6">
+              {editError && (
+                <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              {/* Name & SKU */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-8">
+                  <label className="block font-bold text-slate-700">
+                    {editingItem.type === 'FINISHED_MENU' ? 'Dish Name *' : 'Item Name *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-900 focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block font-bold text-slate-700">
+                    {editingItem.type === 'RAW_MATERIAL' ? 'Material Code *' : 'Product Code *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editSku}
+                    onChange={(e) => setEditSku(e.target.value.toUpperCase())}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono font-bold text-slate-900 focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Category + Supplier / HSN Code / Serving Unit */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="font-bold text-slate-700">Category</label>
                   <select
@@ -2934,6 +3200,7 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                       ))}
                   </select>
                 </div>
+
                 {editingItem.type === 'RAW_MATERIAL' && (
                   <div>
                     <label className="font-bold text-slate-700">Default Supplier</label>
@@ -2943,11 +3210,273 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold text-slate-900 focus:border-[#FF5A1F] focus:outline-none"
                     >
                       <option value="">-- None --</option>
-                      {suppliers
-                        .filter((s) => s.isActive)
-                        .map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
+                      {Array.from(
+                        new Map(
+                          [
+                            ...suppliers.filter((s) => s.id === editDefaultSupplierId),
+                            ...suppliers.filter((s) => s.isActive),
+                          ].map((s) => [s.id, s])
+                        ).values()
+                      ).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {editingItem.type === 'SEMI_FINISHED' && (
+                  <div>
+                    <label className="font-bold text-slate-700">HSN Code</label>
+                    <input
+                      type="text"
+                      value={editHsnCode}
+                      onChange={(e) => setEditHsnCode(e.target.value)}
+                      placeholder="e.g. 1006"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {editingItem.type === 'FINISHED_MENU' && (
+                  <div>
+                    <label className="font-bold text-slate-700">Serving Unit (Unit Master)</label>
+                    <select
+                      value={editIssueUnit}
+                      onChange={(e) => {
+                        const nextUnit = e.target.value;
+                        setEditIssueUnit(nextUnit);
+                        setEditPurchaseUnit('Batch');
+                        setEditFactor(1);
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-900 focus:border-[#FF5A1F] focus:outline-none"
+                    >
+                      {editServeUnits.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Unit (from Unit Master) + Qty in 1 Batch + Default Batch No. */}
+              {editingItem.type !== 'FINISHED_MENU' && (
+                <div className="rounded-2xl border border-emerald-100 bg-emerald-50/35 p-3.5">
+                  <p className="mb-2.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-900">
+                    {editingItem.type === 'SEMI_FINISHED'
+                      ? 'Measuring Unit & Batch Plan'
+                      : 'Unit & Batch Reference'}
+                  </p>
+                  <div
+                    className={`grid grid-cols-1 gap-3 ${
+                      editingItem.type === 'SEMI_FINISHED' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                    }`}
+                  >
+                    <div>
+                      <label className="block font-bold text-slate-700">
+                        {editingItem.type === 'SEMI_FINISHED'
+                          ? 'Measuring Unit'
+                          : 'Unit (from Unit Master)'}
+                      </label>
+                      <select
+                        value={matchedEditUnit?.id ?? '__CURRENT__'}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__CURRENT__') {
+                            setEditPurchaseUnit(editingItem.uom.purchaseUnit || editingItem.uom.issueUnit);
+                            setEditIssueUnit(editingItem.uom.issueUnit || editingItem.uom.purchaseUnit);
+                            if (editingItem.type === 'SEMI_FINISHED') {
+                              setEditFactor(
+                                editingItem.uom.purchaseToIssueFactor > 0
+                                  ? editingItem.uom.purchaseToIssueFactor
+                                  : 1
+                              );
+                            }
+                            return;
+                          }
+                          const found = editUnitOptions.find((o) => o.id === val);
+                          if (!found) return;
+                          setEditIssueUnit(found.value);
+                          setEditPurchaseUnit(found.name);
+                          if (editingItem.type === 'SEMI_FINISHED') {
+                            setEditFactor(found.factor);
+                          }
+                        }}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-900 focus:border-[#FF5A1F] focus:outline-none"
+                      >
+                        {!matchedEditUnit && (
+                          <option value="__CURRENT__">{fallbackCustomUnitLabel}</option>
+                        )}
+                        {editUnitOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {editingItem.type === 'SEMI_FINISHED' ? (
+                      <>
+                        <div>
+                          <label className="block font-bold text-slate-700">
+                            Qty in 1 Batch ({currentUnitValue})
+                          </label>
+                          <input
+                            type="number"
+                            min={0.01}
+                            step="any"
+                            value={editFactor === 0 ? '' : editFactor}
+                            onChange={(e) => setEditFactor(Math.max(0, Number(e.target.value) || 0))}
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-900 tabular-nums focus:border-[#FF5A1F] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="block font-bold text-slate-700">Default Batch No.</label>
+                            <button
+                              type="button"
+                              onClick={() => void handleAutoBatchCode('SEMI_FINISHED', true)}
+                              className="rounded bg-[#111827] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-slate-800"
+                            >
+                              Auto
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={editBatchCode}
+                            onChange={(e) => setEditBatchCode(e.target.value.toUpperCase())}
+                            placeholder="BATCH-KP-001"
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono font-bold text-slate-900 focus:border-[#FF5A1F] focus:outline-none"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <div>
+                        <label className="block font-bold text-slate-700">Batch Number (Optional)</label>
+                        <input
+                          type="text"
+                          value={editBatchCode}
+                          onChange={(e) => setEditBatchCode(e.target.value.toUpperCase())}
+                          placeholder="e.g. BATCH-RM-001"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono font-semibold text-slate-900 focus:border-[#FF5A1F] focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {editingItem.type !== 'SEMI_FINISHED' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="font-bold text-slate-700">
+                      {editingItem.type === 'FINISHED_MENU' ? 'SAC / HSN Code' : 'HSN Code'}
+                    </label>
+                    <input
+                      type="text"
+                      value={editHsnCode}
+                      onChange={(e) => setEditHsnCode(e.target.value)}
+                      placeholder={editingItem.type === 'FINISHED_MENU' ? 'e.g. 996331' : 'e.g. 1006'}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700">GST %</label>
+                    <select
+                      value={editGstPct}
+                      onChange={(e) => setEditGstPct(Number(e.target.value))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold"
+                    >
+                      {Array.from(
+                        new Set([
+                          editGstPct,
+                          ...gstSlabs.filter((g) => g.isActive).map((g) => g.ratePct),
+                          0,
+                          5,
+                          12,
+                          18,
+                        ])
+                      )
+                        .sort((a, b) => a - b)
+                        .map((r) => (
+                          <option key={r} value={r}>
+                            {r}%
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div
+                className={
+                  editingItem.type === 'SEMI_FINISHED'
+                    ? 'grid grid-cols-1 gap-3 sm:grid-cols-3'
+                    : editingItem.type === 'FINISHED_MENU'
+                      ? 'grid grid-cols-2 gap-3'
+                      : ''
+                }
+              >
+                <div>
+                  <label className="font-bold text-slate-700">
+                    {editingItem.type === 'FINISHED_MENU'
+                      ? `Making Cost (${currentUnitValue}) (₹)`
+                      : editingItem.type === 'SEMI_FINISHED'
+                        ? `Prep Rate (${currentUnitValue}) (₹)`
+                        : `Pur Rate / Cost (${currentUnitValue}) (₹)`}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={editCost}
+                    onChange={(e) => setEditCost(Number(e.target.value))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                  />
+                </div>
+                {editingItem.type !== 'RAW_MATERIAL' && (
+                  <div>
+                    <label className="font-bold text-[#FF6B2B]">
+                      Selling Price (₹){' '}
+                      {editingItem.type === 'SEMI_FINISHED' && (
+                        <span className="font-normal text-slate-400">(Opt)</span>
+                      )}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={editPrice}
+                      onChange={(e) => setEditPrice(Math.max(0, Number(e.target.value) || 0))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                )}
+                {editingItem.type === 'SEMI_FINISHED' && (
+                  <div>
+                    <label className="font-bold text-slate-700">GST %</label>
+                    <select
+                      value={editGstPct}
+                      onChange={(e) => setEditGstPct(Number(e.target.value))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold"
+                    >
+                      {Array.from(
+                        new Set([
+                          editGstPct,
+                          ...gstSlabs.filter((g) => g.isActive).map((g) => g.ratePct),
+                          0,
+                          5,
+                          12,
+                          18,
+                        ])
+                      )
+                        .sort((a, b) => a - b)
+                        .map((r) => (
+                          <option key={r} value={r}>
+                            {r}%
                           </option>
                         ))}
                     </select>
@@ -2955,93 +3484,15 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700">
-                    {editingItem.type === 'FINISHED_MENU' ? 'SAC / HSN Code' : 'HSN Code'}
-                  </label>
-                  <input
-                    type="text"
-                    value={editHsnCode}
-                    onChange={(e) => setEditHsnCode(e.target.value)}
-                    placeholder="e.g. 1006"
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700">GST %</label>
-                  <select
-                    value={editGstPct}
-                    onChange={(e) => setEditGstPct(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold"
-                  >
-                    {Array.from(
-                      new Set([
-                        editGstPct,
-                        ...gstSlabs.filter((g) => g.isActive).map((g) => g.ratePct),
-                        0,
-                        5,
-                        12,
-                        18,
-                      ])
-                    )
-                      .sort((a, b) => a - b)
-                      .map((r) => (
-                        <option key={r} value={r}>
-                          {r}%
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className={editingItem.type === 'FINISHED_MENU' ? 'grid grid-cols-2 gap-3' : ''}>
-                <div>
-                  <label className="font-bold text-slate-700">
-                    {editingItem.type === 'FINISHED_MENU'
-                      ? `Making Cost (${editingItem.uom.issueUnit}) (₹)`
-                      : editingItem.type === 'SEMI_FINISHED'
-                        ? `Unit Cost / Prep Rate (${editingItem.uom.issueUnit}) (₹)`
-                        : 'Pur Rate / Cost (₹)'}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editCost}
-                    onChange={(e) => setEditCost(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
-                  />
-                </div>
-                {editingItem.type === 'FINISHED_MENU' && (
-                  <div>
-                    <label className="font-bold text-[#FF6B2B]">Selling Price (₹)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={editPrice}
-                      onChange={(e) => setEditPrice(Number(e.target.value))}
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                {editingItem.type === 'FINISHED_MENU' ? (() => {
-                  const itemBom = boms.find((b) => b.targetItemId === editingItem.id);
-                  const usesKitchenBase = Boolean(
-                    itemBom?.ingredients.some(
-                      (ing) => items.find((i) => i.id === ing.itemId)?.type === 'SEMI_FINISHED'
-                    )
-                  );
-                  const liveServings = getAvailableMenuStock(editingItem, items, boms);
-                  return usesKitchenBase ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {editingItem.type === 'FINISHED_MENU' ? (
+                  editUsesKitchenBase ? (
                     <div>
                       <label className="font-bold text-slate-700">
-                        Counter Stock ({editingItem.uom.sellUnit ?? editingItem.uom.issueUnit})
+                        Counter Stock ({currentUnitValue})
                       </label>
                       <div className="mt-1 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 font-extrabold text-emerald-800 tabular-nums">
-                        <span>{liveServings}</span>
+                        <span>{editLiveMenuServings}</span>
                         <span className="text-[10px] font-bold uppercase text-emerald-700">
                           From Kitchen Stock
                         </span>
@@ -3050,108 +3501,152 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                   ) : (
                     <div>
                       <label className="font-bold text-slate-700">
-                        Counter Stock ({editingItem.uom.sellUnit ?? editingItem.uom.issueUnit})
+                        Counter Stock ({currentUnitValue})
                       </label>
                       <input
                         type="number"
-                        step="1"
+                        step="any"
                         value={editCounterStock}
                         onChange={(e) => setEditCounterStock(Number(e.target.value))}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                       />
                     </div>
-                  );
-                })() : editingItem.type === 'SEMI_FINISHED' ? (
+                  )
+                ) : editingItem.type === 'SEMI_FINISHED' ? (
                   <div>
                     <label className="font-bold text-slate-700">
-                      In Kitchen Stock ({editingItem.uom.issueUnit})
+                      In Kitchen Stock ({currentUnitValue})
                     </label>
                     <input
                       type="number"
-                      step="0.01"
+                      step="any"
                       value={editCounterStock}
                       onChange={(e) => setEditCounterStock(Number(e.target.value))}
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                     />
                   </div>
                 ) : (
                   <div>
-                    <label className="font-bold text-slate-700">Store Stock ({editingItem.uom.issueUnit})</label>
+                    <label className="font-bold text-slate-700">
+                      Store Stock ({currentUnitValue})
+                    </label>
                     <input
                       type="number"
-                      step="0.01"
+                      step="any"
                       value={editStoreStock}
                       onChange={(e) => setEditStoreStock(Number(e.target.value))}
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                     />
                   </div>
                 )}
                 <div>
-                  <label className="font-bold text-slate-700">Reorder Level ({editingItem.uom.issueUnit})</label>
+                  <label className="font-bold text-slate-700">
+                    Reorder Level ({currentUnitValue})
+                  </label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     value={editReorderLevel}
                     onChange={(e) => setEditReorderLevel(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
 
               {editingItem.type === 'FINISHED_MENU' && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
-                        <DishArtwork
-                          item={{ ...editingItem, imageUrl: editImageUrl || undefined }}
-                          className="h-full w-full"
-                        />
-                      </div>
-                      <div>
-                        <p className="font-bold text-slate-800">Dish Photo</p>
-                        <p className="text-[10px] text-slate-500">
-                          {editImageUrl ? 'Custom photo uploaded' : 'Using auto-matched dish artwork'}
-                        </p>
-                      </div>
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="font-bold text-slate-700">Short Menu Description</label>
+                      <input
+                        type="text"
+                        value={editDescription}
+                        onChange={(e) => setEditDescription(e.target.value)}
+                        placeholder="Shown on Customer Tablets"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                      />
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-[#FF5A1F] hover:text-[#FF5A1F]">
-                        <span>{editImageUrl ? 'Change' : 'Upload'}</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(ev) => {
-                            const file = ev.target.files?.[0];
-                            if (!file) return;
-                            const reader = new FileReader();
-                            reader.onload = async () => {
-                              if (typeof reader.result !== 'string') return;
-                              const dataUrl = reader.result;
-                              try {
-                                const uploaded = await uploadImageApi(file.name, dataUrl);
-                                setEditImageUrl(uploaded.url);
-                              } catch {
-                                setEditImageUrl(dataUrl);
-                              }
-                            };
-                            reader.readAsDataURL(file);
-                          }}
-                        />
-                      </label>
-                      {editImageUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setEditImageUrl('')}
-                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-100"
-                        >
-                          Remove
-                        </button>
-                      )}
+                    <div>
+                      <label className="font-bold text-slate-700">Portion / Combo Label</label>
+                      <input
+                        type="text"
+                        value={editPortionSummary}
+                        onChange={(e) => setEditPortionSummary(e.target.value)}
+                        placeholder="e.g. 2 Pcs + Sambar & Chutney"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                      />
                     </div>
                   </div>
-                </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                          <DishArtwork
+                            item={{ ...editingItem, imageUrl: editImageUrl || undefined }}
+                            className="h-full w-full"
+                          />
+                        </div>
+                        <div>
+                          <p className="font-bold text-slate-800">Dish Photo</p>
+                          <p className="text-[10px] text-slate-500">
+                            {editImageUrl ? 'Custom photo uploaded' : 'Using auto-matched dish artwork'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-[#FF5A1F] hover:text-[#FF5A1F]">
+                          <span>{editImageUrl ? 'Change' : 'Upload'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(ev) => {
+                              const file = ev.target.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = async () => {
+                                if (typeof reader.result !== 'string') return;
+                                const dataUrl = reader.result;
+                                try {
+                                  const uploaded = await uploadImageApi(file.name, dataUrl);
+                                  setEditImageUrl(uploaded.url);
+                                } catch {
+                                  setEditImageUrl(dataUrl);
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </label>
+                        {editImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setEditImageUrl('')}
+                            className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-100"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-2">
+                    <div>
+                      <p className="font-bold text-slate-800">Popular / Bestseller on Tablets</p>
+                      <p className="text-[11px] text-slate-500">
+                        Show under Customer Tablet &ldquo;Popular&rdquo; tab
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={editIsBestseller}
+                      onChange={(e) => setEditIsBestseller(e.target.checked)}
+                      className="h-4 w-4 accent-[#FF5A1F]"
+                    />
+                  </label>
+                </>
               )}
 
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
@@ -3179,24 +3674,28 @@ export const MastersBomPage: React.FC<{ mode?: 'MENU' | 'KITCHEN' | 'ITEMS' }> =
                 />
               </label>
             </div>
-            <div className="mt-5 flex justify-end gap-2">
+            {/* Pinned Responsive Footer */}
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-end sm:px-6">
               <button
                 type="button"
+                disabled={editSaving}
                 onClick={() => setEditingItem(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50 sm:w-auto sm:py-2"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#FF5A1F] px-4 py-2 text-xs font-bold text-white"
+                disabled={editSaving}
+                className="w-full rounded-xl bg-[#FF5A1F] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#E54D16] disabled:opacity-60 sm:w-auto sm:py-2"
               >
-                Save Changes
+                {editSaving ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>
         </div>
-      )}
+        );
+      })()}
 
       {/* Delete Item Confirmation Modal */}
       {deleteTarget && (

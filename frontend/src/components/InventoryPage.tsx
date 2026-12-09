@@ -469,7 +469,7 @@ export const InventoryPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
-                  step="0.01"
+                  step="any"
                   min={0}
                   value={adjustQty}
                   onChange={(e) => setAdjustQty(Number(e.target.value))}
@@ -498,6 +498,7 @@ export const InventoryPage: React.FC = () => {
                     <input
                       type="number"
                       min={0}
+                      step="any"
                       value={adjustCounterQty}
                       onChange={(e) => setAdjustCounterQty(Number(e.target.value))}
                       className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"

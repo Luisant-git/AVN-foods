@@ -334,7 +334,7 @@ export const ExpensesPage: React.FC = () => {
                   <input
                     type="number"
                     min={0.01}
-                    step="0.01"
+                    step="any"
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}

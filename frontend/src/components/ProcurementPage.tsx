@@ -866,7 +866,7 @@ export const ProcurementPage: React.FC = () => {
                           <input
                             type="number"
                             min={0.01}
-                            step="0.01"
+                            step="any"
                             value={line.qty || ''}
                             onChange={(e) => {
                               const q = Number(e.target.value) || 0;
@@ -897,7 +897,7 @@ export const ProcurementPage: React.FC = () => {
                           <input
                             type="number"
                             min={0}
-                            step="0.01"
+                            step="any"
                             value={line.rate || ''}
                             onChange={(e) => {
                               const rVal = Number(e.target.value) || 0;
@@ -924,7 +924,7 @@ export const ProcurementPage: React.FC = () => {
                             type="number"
                             min={0}
                             max={100}
-                            step="0.01"
+                            step="any"
                             value={line.discPct || ''}
                             onChange={(e) => {
                               const pct = Number(e.target.value) || 0;
@@ -943,7 +943,7 @@ export const ProcurementPage: React.FC = () => {
                           <input
                             type="number"
                             min={0}
-                            step="0.01"
+                            step="any"
                             value={line.discAmt || ''}
                             onChange={(e) => {
                               const amt = Number(e.target.value) || 0;
@@ -1095,7 +1095,7 @@ export const ProcurementPage: React.FC = () => {
                         <input
                           type="number"
                           min={0.01}
-                          step="0.01"
+                          step="any"
                           value={line.qty || ''}
                           onChange={(e) => {
                             const q = Number(e.target.value) || 0;
@@ -1131,7 +1131,7 @@ export const ProcurementPage: React.FC = () => {
                         <input
                           type="number"
                           min={0}
-                          step="0.01"
+                          step="any"
                           value={line.rate || ''}
                           onChange={(e) => {
                             const rVal = Number(e.target.value) || 0;
@@ -1162,7 +1162,7 @@ export const ProcurementPage: React.FC = () => {
                           type="number"
                           min={0}
                           max={100}
-                          step="0.01"
+                          step="any"
                           value={line.discPct || ''}
                           onChange={(e) => {
                             const pct = Number(e.target.value) || 0;
@@ -1182,7 +1182,7 @@ export const ProcurementPage: React.FC = () => {
                         <input
                           type="number"
                           min={0}
-                          step="0.01"
+                          step="any"
                           value={line.discAmt || ''}
                           onChange={(e) => {
                             const amt = Number(e.target.value) || 0;
@@ -1260,7 +1260,7 @@ export const ProcurementPage: React.FC = () => {
                     <input
                       type="number"
                       min={0}
-                      step="0.01"
+                      step="any"
                       value={transportChg || ''}
                       onChange={(e) => setTransportChg(Number(e.target.value) || 0)}
                       placeholder="0.00"
@@ -1274,7 +1274,7 @@ export const ProcurementPage: React.FC = () => {
                     <input
                       type="number"
                       min={0}
-                      step="0.01"
+                      step="any"
                       value={wagesChg || ''}
                       onChange={(e) => setWagesChg(Number(e.target.value) || 0)}
                       placeholder="0.00"

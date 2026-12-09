@@ -959,7 +959,7 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
                   <label className="mb-1 block font-semibold text-slate-700">Opening Bal</label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     value={supOpeningBalance}
                     onChange={(e) => setSupOpeningBalance(e.target.value)}
                     placeholder="0"
@@ -1378,7 +1378,7 @@ export const CategoryUnitGstPage: React.FC<{ mode?: MasterConfigTab }> = ({
                     type="number"
                     min={0}
                     max={28}
-                    step="0.01"
+                    step="any"
                     required
                     value={gstRate}
                     onChange={(e) => setGstRate(Number(e.target.value))}
